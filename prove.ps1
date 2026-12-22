@@ -127,6 +127,7 @@ try {
     Prova 'le priorità cambiano e tornano com''erano' {
         $p = Start-Process ping.exe '-n 60 127.0.0.1' -WindowStyle Hidden -PassThru
         try {
+            $p.PriorityClass = 'Normal'   # sui server di GitHub i programmi nascono già a priorità ridotta
             Salva-Stato @{ contenitori = @(); priorita = @() }
             Uguale (Cambia-Priorita $p.Id 'altro-nome' 'BelowNormal') $false; Uguale (Cambia-Priorita $p.Id $p.ProcessName 'BelowNormal') $true
             Uguale (Get-Process -Id $p.Id).PriorityClass 'BelowNormal'; Uguale @((Leggi-Stato).priorita).Count 1
@@ -173,7 +174,7 @@ try {
         $d = "$tmp\giro"; [void](New-Item -ItemType Directory $d)
         Set-Content "$d\config.json" "{`"intervalloSecondi`":1,`"attesaRipristino`":4,`"notificaFine`":false,`"ollama`":{`"indirizzo`":`"http://127.0.0.1:9`"},`"comfyui`":{`"azione`":`"niente`"},`"rallentaSempre`":[`"$nomeF`"],`"alleggerisciRam`":[`"$nomeF`"],`"potenza`":{`"controlla`":false}}"
         $avvia = { Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File `"$qui\modalita-gioco.ps1`" -Prova $nomeG -Dati `"$d`"" -WindowStyle Hidden -PassThru }
-        $fondo = Start-Process "$tmp\$nomeF.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru
+        $fondo = Start-Process "$tmp\$nomeF.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; $fondo.PriorityClass = 'Normal'
         $reg = { Get-Content "$d\game-watch.log" -Encoding UTF8 -ErrorAction SilentlyContinue }
         $classe = { "$((Get-Process -Id $fondo.Id).PriorityClass)" }
         $w = $null; $g = $null
