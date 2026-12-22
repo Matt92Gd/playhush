@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Avvii un gioco e il PC lavora per lui. Lo chiudi e torna tutto com'era.</strong><br>
-  Processore, memoria video, RAM, programmi in background e profilo della scheda video, in automatico. Con le misure per vedere se serve davvero.
+  Tiene liberi per il gioco processore e memoria video, e ti dice quali impostazioni del PC ti fanno perdere FPS. Con le misure per vedere se serve davvero.
 </p>
 
 <p align="center">
@@ -25,6 +25,8 @@
   &nbsp;·&nbsp;
   <a href="#-funzioni-principali">Funzioni</a>
   &nbsp;·&nbsp;
+  <a href="#-quanto-serve-davvero">Misure</a>
+  &nbsp;·&nbsp;
   <a href="#-come-funziona">Come funziona</a>
   &nbsp;·&nbsp;
   <a href="#-configurazione">Configurazione</a>
@@ -34,7 +36,9 @@
 
 ---
 
-Browser, sincronizzazioni, launcher, aggiornamenti, modelli AI: mentre giochi continuano tutti a chiedere processore e memoria. Modalità Gioco li mette in fila **dopo** il gioco, senza chiuderli, e alla fine rimette ognuno esattamente com'era.
+Una conversione video, un modello AI rimasto in memoria, un limite di FPS dimenticato: sono queste le cose che rovinano una partita. Modalità Gioco le trova, toglie di mezzo quelle che può e ti segnala le altre. Alla fine rimette tutto esattamente com'era.
+
+**Cosa aspettarti.** Se mentre giochi il PC non sta facendo altro, gli FPS restano gli stessi: nessun programma può darti potenza che la scheda video non ha. La differenza si sente quando qualcosa lavora insieme al gioco. [Qui ci sono le misure](#-quanto-serve-davvero).
 
 ## 📸 Anteprima
 
@@ -46,10 +50,10 @@ Browser, sincronizzazioni, launcher, aggiornamenti, modelli AI: mentre giochi co
 </p>
 <p align="center"><sub><b>Panoramica.</b> Cosa sta succedendo e cosa è stato fatto per la partita in corso.</sub></p>
 
-| Programmi | Partite | Controllo PC |
+| Programmi | Partite | Consigli NVIDIA |
 | :---: | :---: | :---: |
-| <img src="docs/programmi.png" alt="Elenco dei programmi con la scelta di cosa fare mentre giochi"> | <img src="docs/partite.png" alt="Confronto con e senza interventi e cronologia delle partite"> | <img src="docs/controllopc.png" alt="Controllo di schermo, scheda video, RAM e Windows"> |
-| Decidi tu per ognuno | Con e senza, a confronto | Le perdite nascoste |
+| <img src="docs/programmi.png" alt="Elenco dei programmi con la scelta di cosa fare mentre giochi"> | <img src="docs/partite.png" alt="Confronto con e senza interventi e cronologia delle partite"> | <img src="docs/consigli.png" alt="Controllo PC: consigli per il Pannello NVIDIA, con valore attuale, valore consigliato e motivo"> |
+| Decidi tu per ognuno | Con e senza, a confronto | Com'è, come converrebbe, perché |
 
 <p align="center"><sub>Giochi, programmi e numeri delle immagini sono inventati: non sono risultati promessi.</sub></p>
 
@@ -68,24 +72,46 @@ Per toglierlo: spegni **Avvia con Windows**, clic destro sull'icona → **Esci**
 
 ## ✨ Funzioni principali
 
-**Dà la precedenza al gioco**
-- **Programmi in background:** passano tutti dopo il gioco, senza chiuderli. Audio, chat vocale, periferiche, launcher, VPN, anti-cheat e Windows non si toccano.
-- **Chi esagera:** se il processore è carico, chi ne usa troppo scende all'ultimo posto finché non si calma.
+**Tiene liberi processore e memoria per il gioco**
+- **Pochi core a chi esagera:** se il processore è carico, i programmi pesanti lavorano solo sugli ultimi 2 core finché giochi. Poi li riprendono tutti. È l'intervento sul processore che nelle misure ha fatto la differenza.
+- **Memoria video:** se usi l'AI sul PC, toglie i modelli di Ollama e ComfyUI. Dopo due partite conosce il gioco e toglie solo quelli che non ci stanno.
+- **Programmi in background:** passano dopo il gioco, senza chiuderli. Aiuta quando il processore è conteso, da solo non aumenta gli FPS. Audio, chat vocale, periferiche, launcher, VPN, anti-cheat e Windows non si toccano.
 - **Scelta tua:** per ogni programma decidi se passa dopo il gioco, resta com'è, o si chiude e poi si riapre.
 - **RAM:** libera quella che i programmi scelti da te tengono ferma.
 
-**Sfrutta la scheda video**
-- **Profilo di MSI Afterburner:** a ogni partita controlla che il tuo profilo, per esempio un undervolt, sia davvero applicato: potenza, memoria e curva punto per punto.
-- **Limiti nascosti:** si accorge se la potenza è rimasta bassa per sbaglio.
-- **Memoria video:** se usi l'AI sul PC, toglie i modelli di Ollama e ComfyUI. Dopo due partite conosce il gioco e toglie solo quelli che non ci stanno.
+**Trova le prestazioni perse** (pagina Controllo PC: legge soltanto, decidi tu cosa cambiare)
+- **Consigli per il Pannello NVIDIA:** per ogni voce il valore di adesso, quello consigliato e il motivo. Scegli tu l'obiettivo: massimi FPS, equilibrato o qualità.
+- **Schermo:** frequenza bassa, limite di FPS dimenticato in RivaTuner o nel Pannello NVIDIA, G-Sync acceso ma saltato dal gioco, MPO spento.
+- **Dischi USB:** avvisa se il disco dei giochi si è scollegato o ha dato errori negli ultimi 7 giorni, anche quando avvii un gioco che sta lì sopra.
+- **Resto del PC:** RAM senza EXPO o XMP, Resizable BAR spento, scheda in uno slot lento, dischi pieni.
 
-**Trova le prestazioni perse**
-- **Controllo PC:** schermo a frequenza bassa, RAM senza EXPO o XMP, Resizable BAR spento, scheda in uno slot lento, dischi pieni. Legge soltanto: decidi tu cosa cambiare.
+**Controlla la scheda video**
+- **Profilo di MSI Afterburner:** a ogni partita controlla che il tuo profilo, per esempio un undervolt, sia davvero applicato: potenza, memoria e curva punto per punto.
+- **Potenza:** si accorge se è rimasta bassa per sbaglio.
 
 **Rimette tutto a posto e misura**
 - **A prova di spegnimento:** segna su disco cosa cambia prima di farlo. Se salta la corrente, sistema al riavvio.
 - **FPS veri:** medi, 1% più lento e scatti, fotogramma per fotogramma.
 - **Con e senza:** in modo *Alterna* interviene una partita sì e una no, poi confronta. Se la differenza non c'è, lo scrive.
+
+## 📊 Quanto serve davvero
+
+Misure con PresentMon su un solo PC (Ryzen 7 7800X3D, RTX 4070 SUPER, 1440p) e un solo gioco, BeamNG.drive, nella stessa scena. Campioni di pochi secondi: danno un'idea, non sono una promessa.
+
+| Situazione | FPS medi | 1% più lento |
+| :--- | ---: | ---: |
+| PC libero, programma spento | 78,2 | 69,8 |
+| PC libero, programma acceso | 78,2 | 70,5 |
+| Due conversioni video insieme al gioco | 53,6 | 49,1 |
+| Le stesse, solo con la priorità più bassa | 53,5 | 48,8 |
+| **Le stesse, su 2 core** | **77,7** | 63,8 |
+| Un modello AI che risponde mentre giochi | 63,9 | 5,3 |
+| **Modello AI tolto dalla memoria video** | **78,1** | 70,9 |
+
+- **PC libero:** nessuna differenza, com'è giusto.
+- **Priorità da sola:** in questa prova non è servita. Per questo dalla versione 5.1 c'è il limite di core.
+- **Il prezzo:** la conversione video va molto più piano finché giochi.
+- **Limite di FPS:** sullo stesso PC un vecchio limite di RivaTuner teneva una mappa leggera a 120 FPS invece di 207. Trovarlo vale più di qualsiasi ottimizzazione.
 
 ## 🧭 Come funziona
 
@@ -102,15 +128,19 @@ flowchart LR
 
 **Come riconosce un gioco.** Guarda quanto ogni programma usa la parte 3D della scheda video. Se sta in una cartella di giochi (Steam, Epic e Xbox le trova da solo) basta il 10%. Se è sconosciuto, deve superare il 35% per tre letture di fila. Se sbaglia, premi **Non è un gioco**.
 
-**Come dà la precedenza.** Abbassa di un gradino la priorità dei tuoi programmi in background: finché il gioco non ha bisogno del processore lavorano come sempre, quando ne ha bisogno passa lui. Chi continua a pesare (più di mezzo core con il processore almeno al 50%) scende all'ultimo gradino, e risale appena si calma.
+**Come dà la precedenza.** Abbassa di un gradino la priorità dei tuoi programmi in background: finché il gioco non ha bisogno del processore lavorano come sempre, quando ne ha bisogno passa lui.
+
+**Come limita chi esagera.** Se il processore è almeno al 50%, chi ne usa più di mezzo thread per due letture di fila scende all'ultimo gradino e resta sugli ultimi 2 core. Quando smette di pesare, o quando chiudi il gioco, torna come prima. Al gioco restano sempre almeno 4 core: con meno di 6 core, o con più di 63 thread, il limite non si usa. Per lasciar stare un programma scegli **Lascialo com'è** nella pagina Programmi.
 
 **Come verifica il profilo della scheda video.** Legge ciò che MSI Afterburner sta applicando in quel momento e lo confronta con il profilo salvato. Se si è perso, può riavviare Afterburner tramite l'attività pianificata che indichi tu; altrimenti ti avvisa. Non cambia mai tensioni o frequenze di sua iniziativa.
 
-**Come evita problemi con gli anti-cheat.** Non apre e non modifica mai il processo del gioco: legge nome, percorso e tempi dagli elenchi di Windows. Non è una garanzia contro ogni anti-cheat, ma è la scelta più prudente.
+**Come evita problemi con gli anti-cheat.** Non apre e non modifica il processo del gioco: legge nome, percorso e tempi dagli elenchi di Windows. L'unica eccezione è un programma già frenato che poi si rivela un gioco: gli ridà ciò che gli aveva tolto. Non è una garanzia contro ogni anti-cheat, ma è la scelta più prudente.
 
-**Cosa non fa, di proposito.** Niente pulizia della memoria standby, timer di sistema, core riservati, priorità alta al gioco o protezioni di Windows spente. Sono trucchi diffusi, ma senza una misura che ne mostri il vantaggio possono anche peggiorare le cose.
+**Come legge le impostazioni NVIDIA.** Le chiede al driver, solo in lettura, e guarda quelle globali: se hai cambiato qualcosa per un singolo gioco, lì vale quello. Nel programma non c'è nessuna funzione che le scriva.
 
-## 🔎 Provare se serve davvero
+**Cosa non fa, di proposito.** Niente pulizia della memoria standby, timer di sistema, core assegnati al gioco, priorità alta al gioco o protezioni di Windows spente. Sono trucchi diffusi, ma senza una misura che ne mostri il vantaggio possono anche peggiorare le cose.
+
+## 🔎 Provarlo sul tuo PC
 
 1. In **Impostazioni** scegli il modo **Alterna**.
 2. Gioca almeno 6 partite allo stesso gioco, con le stesse impostazioni e possibilmente nella stessa zona. Contano quelle da 5 minuti in su.
@@ -119,7 +149,7 @@ flowchart LR
 Dà un esito solo con 3 partite per parte, e solo se la peggiore di un gruppo batte la migliore dell'altro. Il vantaggio dipende dal PC: con un processore scarico e memoria libera è normale non vedere differenze.
 
 > [!IMPORTANT]
-> Finora il programma è stato provato con le prove automatiche e su un PC vero con una RTX 4070 SUPER, usando un programma video al posto del gioco. Mancano ancora misure su partite lunghe: per questo qui non trovi percentuali di miglioramento.
+> Mancano ancora misure su partite lunghe e su altri PC. Se fai il confronto sul tuo, il risultato che conta è quello.
 
 ### Misurare gli FPS
 
@@ -148,6 +178,8 @@ Le scelte più comuni sono nella pagina **Impostazioni**. Per le altre: **Impost
 | `memoriaVideo.giochi` | GB che servono a un gioco, se vuoi deciderli tu: `{ "nomegioco": 8 }` | li impara |
 | `alleggerisciRam` | programmi di cui spostare su disco la RAM ferma, senza chiuderli | vuoto |
 | `bilanciamento.proteggi` | programmi da non rallentare mai | vuoto |
+| `bilanciamento.limitaCore` | chi esagera lavora su pochi core finché giochi | `true` |
+| `obiettivo` | consigli NVIDIA da mostrare: `fps`, `equilibrato` o `qualita` | `equilibrato` |
 | `potenza.profiloAfterburner` | profilo di MSI Afterburner che deve essere attivo, da 1 a 5 (0 = nessuno) | `0` |
 | `potenza.attivitaAfterburner` | attività pianificata che avvia MSI Afterburner: se il profilo si è perso, viene riavviata | vuoto |
 | `pianoEnergia` | codice del piano energetico da usare mentre giochi | non cambia |
@@ -168,6 +200,7 @@ Le scelte più comuni sono nella pagina **Impostazioni**. Per le altre: **Impost
 | `rallentaSempre` | programmi a priorità minima per tutta la partita | `ollama`, `com.docker.backend` |
 | `alleggerisciComandi` | come `alleggerisciRam`, ma guardando la riga di comando | vuoto |
 | `bilanciamento.cpuTotaleMinima`, `.coreMinimi`, `.letture` | quando frenare chi disturba | `50`, `0.5`, `2` |
+| `bilanciamento.coreConcessi` | quanti core lasciare a chi viene frenato | `2` |
 | `potenza.minimoWatt` | sotto questo limite avvisa (0 = 95% del valore di fabbrica) | `0` |
 | `fotogrammi.durataSecondi`, `.ogniSecondi` | quanto dura e ogni quanto si ripete un campione | `60`, `300` |
 | `notificaFine` | riepilogo a fine partita | `true` |
@@ -213,5 +246,6 @@ Il codice è scritto da zero, con idee prese da progetti che vale la pena conosc
 - [Process Lasso](https://bitsum.com/): il rallentamento temporaneo di chi disturba (ProBalance).
 - [VramBouncer](https://github.com/lojekq/VramBouncer): la memoria video calcolata gioco per gioco e l'attesa prima del ripristino.
 - [PresentMon](https://github.com/GameTechDev/PresentMon): la misura dei fotogrammi. Non è incluso qui.
+- [BitLocker](https://www.youtube.com/@bitlockeryt): la sua [guida al Pannello NVIDIA](https://youtu.be/M3jvy2xHXH8) è servita da traccia per i consigli.
 
 Progetto indipendente, non collegato a Microsoft, NVIDIA, MSI, Intel, Ollama, ComfyUI o Docker. I marchi sono dei rispettivi proprietari. Il programma è fornito com'è, senza garanzie.

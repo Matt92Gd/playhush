@@ -34,6 +34,7 @@ function Aspetta([scriptblock]$cond, $secondi, $cosa) { $f = (Get-Date).AddSecon
 . "$qui\motore.ps1"
 $Dati = $tmp; $FileLog = "$tmp\log.txt"; $FilePartite = "$tmp\partite.csv"; $FileStato = "$tmp\in-gioco.flag"; $FileMemorie = "$tmp\memoria.json"; $Prova = ''
 $Cfg = Config-Base; $script:Cartelle = Trova-CartelleGiochi
+if ($Parte -eq 'funzioni') { Add-Type -Path "$qui\src\Nvidia.cs" }
 
 # Finto server HTTP: risponde con testi fissi e annota le richieste
 function Finto-Server([hashtable]$risposte) {
@@ -94,6 +95,12 @@ try {
         Scrivi-Voce "$tmp\m.json" 'chiudiProgrammi' @(); Uguale (Leggi-Config "$tmp\m.json").chiudiProgrammi.Count 0
     }
     Prova 'un valore sbagliato non rovina il file' { $prima = Get-Content "$tmp\m.json" -Raw; Errore { Scrivi-Voce "$tmp\m.json" 'modo' 'turbo' } 'deve essere attiva'; Uguale (Get-Content "$tmp\m.json" -Raw) $prima; Uguale (Test-Path "$tmp\m.json.nuovo") $false }
+
+    Prova 'le voci nuove della 5.1 si controllano' {
+        Set-Content "$tmp\c.json" '{"obiettivo":"turbo"}'; Errore { Leggi-Config "$tmp\c.json" } 'deve essere fps, equilibrato o qualita'
+        Set-Content "$tmp\c.json" '{"bilanciamento":{"coreConcessi":0}}'; Errore { Leggi-Config "$tmp\c.json" } 'deve essere almeno 1'
+        Set-Content "$tmp\c.json" '{"bilanciamento":{"coreMinimi":0.7}}'; $c = Leggi-Config "$tmp\c.json"; Uguale $c.bilanciamento.limitaCore $true 'una configurazione vecchia resta valida'
+    }
 
     'Riconoscimento'
     Prova 'riconosce le cartelle di giochi ed esclude gli strumenti' {
@@ -160,6 +167,30 @@ try {
         $a2 = $a.Clone(); $b2 = $b.Clone(); foreach ($i in 101..104) { $a2[$i] = [pscustomobject]@{ Id = $i; Padre = 1; Nome = 'cc'; Percorso = 'C:\cc.exe'; Secondi = 0 }; $b2[$i] = [pscustomobject]@{ Id = $i; Padre = 1; Nome = 'cc'; Percorso = 'C:\cc.exe'; Secondi = 2 } }
         $r = @(Scegli-Disturbatori $a2 $b2 10 16 $gx $cb | Where-Object Nome -eq 'cc'); Uguale $r.Count 1; Uguale $r[0].Ids.Count 4; Uguale ([math]::Round($r[0].Core * 10)) 8
     }
+    Prova 'chi è già frenato non viene liberato solo perché il processore si è scaricato' {
+        Uguale (@(Scegli-Disturbatori $a $b 10 64 $gx $cb @('zip')).Nome -join ',') 'zip'
+        $b3 = $b.Clone(); $b3[20] = [pscustomobject]@{ Id = 20; Padre = 1; Nome = 'zip'; Percorso = 'C:\z.exe'; Secondi = 1 }; Uguale @(Scegli-Disturbatori $a $b3 10 64 $gx $cb @('zip')).Count 0 'quando si calma lui, sì'
+    }
+    Prova 'i core concessi sono gli ultimi, e al gioco ne restano almeno 4' {
+        Uguale ('{0:X}' -f (Maschera-Core 8 16 2)) 'F000'; Uguale ('{0:X}' -f (Maschera-Core 6 12 2)) 'F00'; Uguale ('{0:X}' -f (Maschera-Core 8 8 2)) 'C0'
+        Uguale ('{0:X}' -f (Maschera-Core 24 32 2)) 'C0000000' 'core di due tipi'; Uguale (Maschera-Core 4 8 2) 0; Uguale (Maschera-Core 6 12 3) 0; Uguale (Maschera-Core 32 64 2) 0
+    }
+    Prova 'il limite di core si applica, passa ai figli e si toglie da tutti' {
+        & {
+            $un = [long]1; function Maschera-Limite { $un }   # vale anche sui server di GitHub, che hanno pochi core
+            $bat = "$tmp\padrec.vbs"; Copy-Item "$env:WINDIR\System32\wscript.exe" "$tmp\padrec$PID.exe"; Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\figlioc$PID.exe"
+            Set-Content $bat "WScript.Sleep 2500: CreateObject(`"WScript.Shell`").Run `"$tmp\figlioc$PID.exe -n 60 127.0.0.1`", 0, False: WScript.Sleep 60000"
+            $p = Start-Process "$tmp\padrec$PID.exe" "`"$bat`"" -PassThru -WindowStyle Hidden; $tutti = [long]([math]::Pow(2, [Environment]::ProcessorCount) - 1)
+            $core = { param($id) [long](Get-Process -Id $id).ProcessorAffinity }
+            try {
+                Salva-Stato @{}; $e = @([pscustomobject]@{ Id = $p.Id; Nome = "padrec$PID" }); Uguale @(Limita-Core $e 'capo').Count 1; Uguale (& $core $p.Id) 1; Uguale @(Limita-Core $e 'capo').Count 0 'una volta sola'
+                Aspetta { Get-Process "figlioc$PID" -ErrorAction SilentlyContinue } 15 'programma figlio'; $f = Get-Process "figlioc$PID"; Uguale (& $core $f.Id) 1 'ereditato'
+                Adotta-Core (Foto-Processi); $s = Leggi-Stato; Uguale $s.core.Count 2; Uguale $s.core[1].capo 'capo'
+                Rimetti-Core { $_.capo -eq 'altro' }; Uguale (& $core $p.Id) 1 'altro programma:'; $n = 'capo'; Rimetti-Core { $_.capo -eq $n }; Uguale (& $core $p.Id) $tutti; Uguale (& $core $f.Id) $tutti; Uguale (Leggi-Stato).core.Count 0
+                $p.ProcessorAffinity = [IntPtr]2; Uguale @(Limita-Core $e 'capo').Count 0 'core scelti dall''utente'; Uguale (& $core $p.Id) 2
+            } finally { Stop-Process -Id $p.Id -Force; Get-Process "figlioc$PID" -ErrorAction SilentlyContinue | Stop-Process -Force; Remove-Item $FileStato -ErrorAction SilentlyContinue }
+        }
+    }
     Prova 'le priorità cambiano e tornano com''erano' {
         $p = Start-Process ping.exe '-n 60 127.0.0.1' -WindowStyle Hidden -PassThru
         try {
@@ -208,11 +239,49 @@ try {
     }
     Prova 'il controllo del PC legge e non dà errori' { $r = @(Controlli-PC); Vero ($r.Count -ge 4) "solo $($r.Count) voci"; Uguale @($r | Where-Object { $_.Esito -notin 'ok', 'attenzione', 'info' -or -not $_.Testo }).Count 0 }
 
+    'Dischi USB'
+    Prova 'conta scollegamenti ed errori solo del disco giusto' {
+        & {
+            $ora = Get-Date
+            function Collegamento-Usb($n) { "USB\DISCO$n" }
+            function Eventi-Scollegamento($dal) { foreach ($x in 1, 1, 2) { [pscustomobject]@{ Ora = $ora.AddHours(-$x); Dispositivo = "USB\DISCO$x" } } }
+            function Eventi-Disco($dal) { [pscustomobject]@{ Ora = $ora; Numero = 1 }; [pscustomobject]@{ Ora = $ora; Numero = 7 } }
+            $d = @([pscustomobject]@{ Lettera = 'X'; Numero = 1; Nome = 'Uno' }, [pscustomobject]@{ Lettera = 'Y'; Numero = 3; Nome = 'Tre' })
+            $r = @(Problemi-Dischi $d); Uguale $r[0].Scollegamenti 2; Uguale $r[0].Errori 1; Uguale $r[0].Ultimo $ora; Uguale $r[1].Scollegamenti 0; Uguale $r[1].Errori 0
+            Vero ((Testo-Disco $r[0]) -like 'Uno (X:) si è scollegato 2 volte e ha dato un errore*') (Testo-Disco $r[0])
+            function Dischi-Usb { $d }; $script:Fatto = @{}; $script:avvisi = 0; function Avvisa($t) { $script:avvisi++ }
+            $g = [pscustomobject]@{ Percorso = 'X:\Giochi\a.exe' }; Controlla-Disco $g; Controlla-Disco $g; Uguale $script:avvisi 1 'avvisa una volta per problema'; Uguale $script:Fatto.disco.Esito 'attenzione'
+            $script:Fatto = @{}; Controlla-Disco ([pscustomobject]@{ Percorso = 'Y:\a.exe' }); Uguale $script:Fatto.disco.Esito 'ok'; $script:Fatto = @{}; Controlla-Disco ([pscustomobject]@{ Percorso = 'C:\a.exe' }); Uguale $script:Fatto.Count 0
+        }
+    }
+
+    'Schermo e NVIDIA'
+    $nvs = { param($v, $l, $vrr = 1) @{ $NvGsync = 1; $NvVrr = $vrr; $NvVSync = $v; $NvLimite = $l } }
+    Prova 'avvisa di limiti di FPS e di G-Sync che non lavora' {
+        $u = [pscustomobject]@{ Titolo = 'Corse'; Presentazione = 'Composed: Flip' }
+        $r = @(Avvisi-Schermo 240 (& $nvs $VSyncNo 237) $true 120 $u); Uguale (@($r | Where-Object Esito -eq 'attenzione').Nome -join ',') 'G-Sync,Limite di FPS'; Vero ("$($r.Testo)" -like '*RivaTuner ferma i giochi a 120 FPS*') "$($r.Testo)"; Vero ($r.Nome -contains 'V-Sync con G-Sync') 'manca V-Sync'
+        $r = @(Avvisi-Schermo 240 (& $nvs $VSyncNo 237) $true 0 $null); Uguale ($r.Nome -join ',') 'MPO,V-Sync con G-Sync'; Uguale @($r | Where-Object Esito -eq 'attenzione').Count 0
+        $u.Presentazione = 'Hardware Composed: Independent Flip'; $r = @(Avvisi-Schermo 144 (& $nvs $VSyncSi 138) $false 0 $u); Uguale $r.Count 1; Uguale $r[0].Esito 'ok'
+        $u.Presentazione = 'Composed: Flip'; Uguale (@(Avvisi-Schermo 144 (& $nvs $VSyncSi 0 2) $false 0 $u).Esito -join ',') 'ok' 'G-Sync anche in finestra'; Uguale (@(Avvisi-Schermo 60 $null $true 0 $u).Esito -join ',') 'ok' 'senza NVIDIA'
+    }
+    Prova 'consigli NVIDIA: tre obiettivi, e «va bene così» quando è già giusto' {
+        $r = @(Consigli-Nvidia (& $nvs $VSyncNo 237) 240); Uguale (@($r.Obiettivo | Sort-Object -Unique) -join ',') 'equilibrato,fps,qualita'; Uguale @($r | Where-Object { $_.Esito -notin 'ok', 'info' -or -not $_.Testo -or $_.Testo -match 'particolare' }).Count 0
+        $v = { param($o, $n) ($r | Where-Object { $_.Obiettivo -eq $o -and $_.Nome -eq $n }) }
+        Uguale (& $v 'fps' 'Sincronizzazione verticale').Esito 'ok'; Uguale (& $v 'equilibrato' 'Sincronizzazione verticale').Esito 'info'; Uguale (& $v 'fps' 'Frequenza fotogrammi massima').Esito 'info'
+        $r = @(Consigli-Nvidia (& $nvs $VSyncSi 138) 144); Uguale (& $v 'equilibrato' 'Frequenza fotogrammi massima').Esito 'ok'; Uguale (& $v 'equilibrato' 'Sincronizzazione verticale').Esito 'ok'
+        $r = @(Consigli-Nvidia (& $nvs $VSyncSi 0) 144); Vero ((& $v 'equilibrato' 'Frequenza fotogrammi massima').Testo -like '*circa 138 FPS*') (& $v 'equilibrato' 'Frequenza fotogrammi massima').Testo
+    }
+    Prova 'la lettura del driver non dà errori, con o senza scheda NVIDIA' { $n = Leggi-Nvidia; Vero ($null -eq $n -or $n -is [hashtable]) "$n" }
+
     'Fotogrammi e confronto'
     Prova 'FPS, 1% low e scatti giusti su dati noti' {
         $r = @('Application,SwapChainAddress,MsBetweenPresents') + @(1..990 | ForEach-Object { 'g.exe,0x1,10.0' }) + @(1..10 | ForEach-Object { 'g.exe,0x1,50.0' }) + @(1..5 | ForEach-Object { 'g.exe,0x2,500' }) + 'g.exe,0x1,NA', 'g.exe,0x1'
         Set-Content "$tmp\f.csv" $r; $f = @(Leggi-Fotogrammi "$tmp\f.csv"); Uguale $f.Count 1000; $c = Conti-Fotogrammi $f
         Uguale ([math]::Round($c.Fps, 1).ToString([cultureinfo]::InvariantCulture)) '96.2'; Uguale $c.Low1 20; Uguale $c.PeggioreMs 50; Vero ([math]::Abs($c.ScattiAlMinuto - 57.69) -lt 0.02) $c.ScattiAlMinuto
+    }
+    Prova 'riconosce come le immagini arrivano allo schermo' {
+        Set-Content "$tmp\f.csv" (@('Application,SwapChainAddress,PresentMode,MsBetweenPresents') + @(1..20 | ForEach-Object { 'g.exe,0x1,Composed: Flip,10.0' }) + @(1..5 | ForEach-Object { 'g.exe,0x1,Hardware: Independent Flip,10.0' }) + @(1..8 | ForEach-Object { 'g.exe,0x2,Hardware: Legacy Flip,10.0' }))
+        Uguale @(Leggi-Fotogrammi "$tmp\f.csv").Count 25; Uguale $script:Presentazione 'Composed: Flip'
     }
     Prova 'troppo pochi fotogrammi: nessun numero inventato' { Uguale (Conti-Fotogrammi @(10, 10, 10)) ''; Uguale (Conti-Fotogrammi @()) '' }
     $riga = { param($g, $m, $l) [pscustomobject]@{ Inizio = '2026-01-01 21:00'; Gioco = $g; Modo = $m; Minuti = '30'; FpsMedi = '100'; Fps1Low = "$l"; ScattiAlMinuto = '1' } }
@@ -224,7 +293,7 @@ try {
     Prova 'il file delle partite della versione 4 viene completato, non perso' {
         & $riga 'vecchio' 'attiva' 80 | Export-Csv $FilePartite -Delimiter ';' -NoTypeInformation -Encoding UTF8
         $g = Nuova-Partita ([pscustomobject]@{ Id = -5; Nome = 'nuovo'; Percorso = 'D:\steamapps\common\Nuovo Gioco\n.exe' }); $Cfg.notificaFine = $false; Finisci-Partita $g
-        $p = @(Import-Csv $FilePartite -Delimiter ';'); Uguale $p.Count 2; Uguale $p[0].Titolo 'vecchio'; Uguale $p[0].Fps1Low 80; Uguale $p[1].Titolo 'Nuovo Gioco'; Remove-Item $FilePartite
+        $p = @(Import-Csv $FilePartite -Delimiter ';'); Uguale $p.Count 2; Uguale $p[0].Titolo 'vecchio'; Uguale $p[0].Fps1Low 80; Uguale $p[1].Titolo 'Nuovo Gioco'; Vero ($p[0].PSObject.Properties['Presentazione']) 'manca la colonna nuova'; Remove-Item $FilePartite
     }
     Prova '«alterna» cambia modo a ogni partita dello stesso gioco' {
         $Cfg.modo = 'alterna'; Uguale (Scegli-Modo 'A') 'attiva'
@@ -238,7 +307,7 @@ try {
     Prova 'si compila con quello che c''è in Windows, con la versione giusta' { $r = & "$qui\compila.ps1" -Uscita $exe; Vero (Test-Path $exe) "$r"; Uguale (Get-Item $exe).VersionInfo.FileVersion "$Versione.0"; Vero ($r -notmatch 'warning') "$r" }
     Prova 'tutte le pagine si disegnano, tema scuro e chiaro' {
         foreach ($t in '', ' --chiaro') { $p = Start-Process $exe "--foto `"$tmp\foto`"$t" -PassThru -RedirectStandardError "$tmp\foto.txt"; if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'bloccato' }; Uguale (Get-Content "$tmp\foto.txt" -Raw) '' 'errori' }
-        Uguale @(Get-ChildItem "$tmp\foto\*.png" | Where-Object Length -gt 30000).Count 12
+        Uguale @(Get-ChildItem "$tmp\foto\*.png" | Where-Object Length -gt 30000).Count 14
     }
 
     }

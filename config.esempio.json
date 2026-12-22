@@ -12,8 +12,9 @@
   "pianoEnergia": "",
   "rallentaSempre": ["ollama", "com.docker.backend"],
   "alleggerisciRam": [],
-  "bilanciamento": { "attivo": true, "cpuTotaleMinima": 50, "coreMinimi": 0.5, "proteggi": [] },
+  "bilanciamento": { "attivo": true, "cpuTotaleMinima": 50, "coreMinimi": 0.5, "limitaCore": true, "coreConcessi": 2, "proteggi": [] },
   "potenza": { "controlla": true, "minimoWatt": 0, "attivitaAfterburner": "", "profiloAfterburner": 0 },
   "attesaRipristino": 60,
+  "obiettivo": "equilibrato",
   "notificaFine": true
 }

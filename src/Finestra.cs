@@ -112,7 +112,7 @@ namespace ModalitaGioco
             w.Icon = Immagine(64, Icona.Pronta); Trova<Image>("Logo").Source = w.Icon;
             Trova<ItemsControl>("Tessere").ItemsSource = tessere; Trova<ItemsControl>("ElencoProgrammi").ItemsSource = programmi;
             var ver = Assembly.GetExecutingAssembly().GetName().Version; v["versione"] = "Versione " + ver.ToString(3);
-            v["testoControlla"] = "Controlla"; v["puoControllare"] = true; v["esitoControlli"] = "Premi Controlla per iniziare"; v["fps"] = "–"; v["low1"] = "–";
+            v["testoControlla"] = "Controlla"; v["vediNvidia"] = Visibility.Collapsed; v["puoControllare"] = true; v["esitoControlli"] = "Premi Controlla per iniziare"; v["fps"] = "–"; v["low1"] = "–";
             w.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(Premuto));
             w.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(Selezionato)); w.AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler(Selezionato));
             w.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler(Scelto));
@@ -273,10 +273,12 @@ namespace ModalitaGioco
                 r.Add(new RigaEsito { Nome = nome, Testo = testo, Esito = esito });
             };
             metti("priorita", "Precedenza al gioco", Acceso(config, "cfg.sfondo.attivo"), "I programmi in background passano dopo il gioco", "Nessun programma da spostare");
-            metti("processore", "Freno a chi esagera", Acceso(config, "cfg.bilanciamento.attivo"), "Chi usa troppo processore scende all'ultimo posto", "Sto misurando il processore");
+            metti("processore", "Freno a chi esagera", Acceso(config, "cfg.bilanciamento.attivo"), "Chi usa troppo processore scende all'ultimo posto" + (Acceso(config, "cfg.bilanciamento.limitaCore") ? " e resta su pochi core" : ""), "Sto misurando il processore");
             metti("video", "Memoria video", true, "I modelli AI lasciano la scheda video, se occupano spazio che serve al gioco", "Nessun modello AI da togliere");
             metti("ram", "RAM", Elenco(config, "cfg.alleggerisciRam").Count + Elenco(config, "cfg.alleggerisciComandi").Count > 0, "Libero la RAM che i programmi scelti tengono ferma", "Niente da liberare");
             metti("potenza", "Potenza della scheda video", Acceso(config, "cfg.potenza.controlla"), profilo > 0 ? "Verifico che il profilo " + profilo + " di Afterburner sia davvero applicato" : "Verifico che non sia limitata per sbaglio", "Controllo in corso");
+            if (gioca && Testo(stato, "fatto.schermo.Testo") != "") metti("schermo", "Schermo", true, "", "");
+            if (gioca && Testo(stato, "fatto.disco.Testo") != "") metti("disco", "Disco del gioco", true, "", "");
             if (chiudi.Count > 0) metti("programmi", "Programmi da chiudere", true, string.Join(", ", chiudi), "Nessuno era aperto");
             if (docker.Count > 0) metti("docker", "Contenitori Docker", true, "Fermo e poi riaccendo: " + string.Join(", ", docker), "Nessuno era acceso");
             string firma = js.Serialize(r); if (firma == interventiVisti) return; interventiVisti = firma; Trova<ItemsControl>("Interventi").ItemsSource = r;
@@ -330,9 +332,11 @@ namespace ModalitaGioco
         {
             object o = js.DeserializeObject(controlliVisti); var r = new List<RigaEsito>();
             var elenco = o is object[] ? (object[])o : new[] { o };
-            foreach (var x in elenco.OfType<Dictionary<string, object>>()) r.Add(new RigaEsito { Nome = Testo(x, "Nome"), Testo = Testo(x, "Testo"), Esito = Testo(x, "Esito"), Apri = Testo(x, "Apri") });
+            foreach (var x in elenco.OfType<Dictionary<string, object>>().Where(x => Testo(x, "Obiettivo") == "")) r.Add(new RigaEsito { Nome = Testo(x, "Nome"), Testo = Testo(x, "Testo"), Esito = Testo(x, "Esito"), Apri = Testo(x, "Apri") });
             r = r.OrderBy(x => x.Esito == "attenzione" ? 0 : x.Esito == "info" ? 1 : 2).ToList(); int n = r.Count(x => x.Esito == "attenzione");
             Trova<ItemsControl>("ElencoControlli").ItemsSource = r; v["puoControllare"] = true; v["testoControlla"] = "Ricontrolla"; v["esitoControlli"] = n == 0 ? "Tutto a posto" : n == 1 ? "Una cosa da sistemare" : n + " cose da sistemare";
+            string scelto = Testo(config, "cfg.obiettivo"); var nv = elenco.OfType<Dictionary<string, object>>().Where(x => Testo(x, "Obiettivo") != "" && Testo(x, "Obiettivo") == scelto).Select(x => new RigaEsito { Nome = Testo(x, "Nome"), Testo = Testo(x, "Testo"), Esito = Testo(x, "Esito") }).ToList();
+            Trova<ItemsControl>("ElencoNvidia").ItemsSource = nv; v["vediNvidia"] = Vedi(nv.Count > 0);
         }
         void LeggiRegistro()
         {
@@ -356,7 +360,7 @@ namespace ModalitaGioco
             riempio = true;
             try
             {
-                foreach (var c in Discendenti(Trova<StackPanel>("PannelloImpostazioni")))
+                foreach (var c in Discendenti(Trova<StackPanel>("PannelloImpostazioni")).Concat(Discendenti(Trova<StackPanel>("Obiettivi"))))
                 {
                     string tag = c.Tag as string; if (tag == null || !tag.StartsWith("cfg:")) continue; tag = tag.Substring(4);
                     if (c is CheckBox) ((CheckBox)c).IsChecked = Acceso(config, "cfg." + tag);
@@ -371,6 +375,7 @@ namespace ModalitaGioco
                 foreach (var p in programmi) Classifica(p);
             }
             finally { riempio = false; }
+            if (!string.IsNullOrEmpty(controlliVisti)) LeggiControlli();   // l'obiettivo può essere cambiato
         }
         static IEnumerable<FrameworkElement> Discendenti(DependencyObject d)
         {
@@ -516,6 +521,14 @@ namespace ModalitaGioco
 
         // ---------- Immagini per la documentazione, con dati di esempio ----------
 
+        void Scatta(string nome)
+        {
+            var radice = (FrameworkElement)w.Content; const double scala = 1.5;
+            var b = new RenderTargetBitmap((int)(radice.ActualWidth * scala), (int)(radice.ActualHeight * scala), 96 * scala, 96 * scala, PixelFormats.Pbgra32);
+            var d = new DrawingVisual(); using (var c = d.RenderOpen()) { var area = new Rect(0, 0, radice.ActualWidth, radice.ActualHeight); c.DrawRectangle(Pennello("Fondo"), null, area); c.DrawRectangle(new VisualBrush(radice) { Stretch = Stretch.None, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = area }, null, area); }
+            b.Render(d); var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(b));
+            using (var f = File.Create(Path.Combine(opz.Foto, nome + (opz.Chiaro ? "-chiaro" : "") + ".png"))) png.Save(f);
+        }
         void Fotografa()
         {
             Directory.CreateDirectory(opz.Foto);
@@ -525,11 +538,8 @@ namespace ModalitaGioco
             {
                 VaiA(p); var fine = DateTime.UtcNow.AddMilliseconds(p == "Programmi" ? 1500 : 250);
                 while (DateTime.UtcNow < fine) { w.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle); Thread.Sleep(20); }
-                w.UpdateLayout(); var radice = (FrameworkElement)w.Content; const double scala = 1.5;
-                var b = new RenderTargetBitmap((int)(radice.ActualWidth * scala), (int)(radice.ActualHeight * scala), 96 * scala, 96 * scala, PixelFormats.Pbgra32);
-                var d = new DrawingVisual(); using (var c = d.RenderOpen()) { var area = new Rect(0, 0, radice.ActualWidth, radice.ActualHeight); c.DrawRectangle(Pennello("Fondo"), null, area); c.DrawRectangle(new VisualBrush(radice) { Stretch = Stretch.None, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = area }, null, area); }
-                b.Render(d); var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(b));
-                using (var f = File.Create(Path.Combine(opz.Foto, p.ToLowerInvariant() + (opz.Chiaro ? "-chiaro" : "") + ".png"))) png.Save(f);
+                w.UpdateLayout(); Scatta(p.ToLowerInvariant());
+                if (p == "ControlloPC") { Trova<ScrollViewer>(p).ScrollToEnd(); w.UpdateLayout(); w.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle); Scatta("consigli"); }
             }
             uscita = true; Application.Current.Shutdown();
         }

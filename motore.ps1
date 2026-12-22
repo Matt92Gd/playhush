@@ -1,7 +1,7 @@
 ﻿# Modalità Gioco: funzioni. Questo file non fa niente da solo: lo caricano il programma (con ciclo.ps1) e prove.ps1.
 # Regola fissa: il processo del gioco non viene MAI aperto né modificato. ID, nome, percorso e tempi si leggono da Windows (WMI).
 
-$Versione = '5.0.0'
+$Versione = '5.1.0'
 
 # ---------- Configurazione ----------
 
@@ -15,6 +15,7 @@ function Config-Base {
         minutiFermo        = 10
         attesaRipristino   = 60           # secondi dopo la chiusura, nel caso il gioco venga riavviato
         notificaFine       = $true
+        obiettivo          = 'equilibrato'   # fps | equilibrato | qualita: quali consigli NVIDIA mostrare in Controllo PC
         cartelleGiochi     = @()          # in più rispetto a Steam, Epic e Xbox, trovate da sole
         nonGiochi          = @('*\wallpaper_engine\*', '*\SteamVR\*', '*\Lossless Scaling\*', '*launcher*.exe')
         escludi            = @()          # nomi di programmi da non trattare mai come giochi
@@ -28,7 +29,7 @@ function Config-Base {
         pianoEnergia       = ''           # vuoto = non toccarlo | GUID del piano da usare mentre giochi
         alleggerisciRam    = @()          # programmi di cui spostare su disco la RAM ferma (restano aperti)
         alleggerisciComandi = @()         # come sopra, ma riconosciuti dalla riga di comando
-        bilanciamento      = @{ attivo = $true; cpuTotaleMinima = 50; coreMinimi = 0.5; letture = 2; proteggi = @() }
+        bilanciamento      = @{ attivo = $true; cpuTotaleMinima = 50; coreMinimi = 0.5; letture = 2; limitaCore = $true; coreConcessi = 2; proteggi = @() }   # chi esagera resta su pochi core finché giochi
         potenza            = @{ controlla = $true; minimoWatt = 0; attivitaAfterburner = ''; profiloAfterburner = 0 }   # 0 = 95% del valore di fabbrica
         fotogrammi         = @{ presentMon = ''; durataSecondi = 60; ogniSecondi = 300 }
     }
@@ -61,6 +62,8 @@ function Leggi-Config($file) {
     if ($c.modo -notin 'attiva', 'osserva', 'alterna') { throw "config.json: 'modo' deve essere attiva, osserva o alterna" }
     if ($c.comfyui.azione -notin 'libera', 'chiudi', 'niente') { throw "config.json: 'comfyui.azione' deve essere libera, chiudi o niente" }
     if ($c.pianoEnergia -and $c.pianoEnergia -notmatch '^[0-9a-fA-F-]{36}$') { throw "config.json: 'pianoEnergia' deve essere il codice di un piano (powercfg /list)" }
+    if ($c.obiettivo -notin 'fps', 'equilibrato', 'qualita') { throw "config.json: 'obiettivo' deve essere fps, equilibrato o qualita" }
+    if ($c.bilanciamento.coreConcessi -lt 1) { throw "config.json: 'bilanciamento.coreConcessi' deve essere almeno 1" }
     if ($c.intervalloSecondi -lt 1) { throw "config.json: 'intervalloSecondi' deve essere almeno 1" }
     return $c
 }
@@ -360,14 +363,14 @@ function Svuota-ComfyUI {
 # ---------- Stato su disco: serve a rimettere tutto a posto anche dopo un riavvio ----------
 
 function Leggi-Stato {
-    $s = @{ contenitori = @(); priorita = @(); programmi = @(); piano = '' }
+    $s = @{ contenitori = @(); priorita = @(); core = @(); programmi = @(); piano = '' }
     if (Test-Path -LiteralPath $FileStato) {
-        try { $j = Get-Content -LiteralPath $FileStato -Raw -Encoding UTF8 | ConvertFrom-Json; $s.contenitori = @($j.contenitori | Where-Object { $_ }); $s.priorita = @($j.priorita | Where-Object { $_ }); $s.programmi = @($j.programmi | Where-Object { $_ }); $s.piano = "$($j.piano)" }
+        try { $j = Get-Content -LiteralPath $FileStato -Raw -Encoding UTF8 | ConvertFrom-Json; $s.contenitori = @($j.contenitori | Where-Object { $_ }); $s.priorita = @($j.priorita | Where-Object { $_ }); $s.core = @($j.core | Where-Object { $_ }); $s.programmi = @($j.programmi | Where-Object { $_ }); $s.piano = "$($j.piano)" }
         catch { Scrivi '  in-gioco.flag illeggibile: ripristino solo le priorità conosciute' }
     }
     return $s
 }
-function Salva-Stato($s) { @{ contenitori = @($s.contenitori); priorita = @($s.priorita); programmi = @($s.programmi); piano = "$($s.piano)" } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $FileStato -Encoding UTF8 }
+function Salva-Stato($s) { @{ contenitori = @($s.contenitori); priorita = @($s.priorita); core = @($s.core | Where-Object { $_ }); programmi = @($s.programmi); piano = "$($s.piano)" } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $FileStato -Encoding UTF8 }
 
 # Il ricordo si scrive PRIMA di fermare: se il PC si spegne in quel momento, al riavvio si sa cosa riaccendere
 function Ferma-Contenitori {
@@ -434,6 +437,68 @@ function Rimetti-Priorita($soloIds = $null) {
     $s.priorita = $restano; Salva-Stato $s
 }
 
+# ---------- Limite di core ----------
+
+# Gli ultimi core del processore, in forma di maschera (un bit per thread). 0 = nessun limite: processore piccolo o con più di 63 thread.
+# Sui processori con core di due tipi gli ultimi sono quelli a basso consumo, e sugli X3D doppi quelli senza la cache in più.
+function Maschera-Core($core, $thread, $concessi) {
+    if ($core -lt 6 -or $thread -gt 63 -or $thread -lt $core -or $concessi -gt $core - 4) { return [long]0 }   # al gioco restano almeno 4 core
+    $n = [int]$concessi * [int][math]::Floor($thread / $core)
+    return [long](([math]::Pow(2, $n) - 1) * [math]::Pow(2, $thread - $n))
+}
+function Maschera-Limite {
+    if (-not $Cfg.bilanciamento.limitaCore) { return [long]0 }
+    if (-not $script:Core) { $script:Core = [int](Get-CimInstance Win32_Processor -Property NumberOfCores | Measure-Object NumberOfCores -Sum).Sum }
+    return Maschera-Core $script:Core ([Environment]::ProcessorCount) ([int]$Cfg.bilanciamento.coreConcessi)
+}
+
+# Sposta i programmi indicati sugli ultimi core. Come per le priorità, il ricordo si scrive prima. Restituisce gli ID spostati.
+function Limita-Core($elenco, $capo) {
+    $limite = Maschera-Limite; if (-not $limite) { return }
+    $tutti = [long]([math]::Pow(2, [Environment]::ProcessorCount) - 1); $fare = @(); $nuovi = @()
+    foreach ($e in $elenco) {
+        try {
+            $p = Get-Process -Id $e.Id -ErrorAction Stop
+            if ($p.ProcessName -ne $e.Nome -or [long]$p.ProcessorAffinity -ne $tutti) { continue }   # chi ha già dei core scelti li ha per un motivo
+            $nuovi += [pscustomobject]@{ id = $p.Id; nome = $p.ProcessName; avvio = "$($p.StartTime.Ticks)"; prima = "$tutti"; limite = "$limite"; da = "$((Get-Date).Ticks)"; capo = $capo }
+            $fare += $p
+        } catch { }
+    }
+    if (-not $fare.Count) { return }
+    $s = Leggi-Stato; $s.core = @($s.core) + $nuovi; Salva-Stato $s
+    foreach ($p in $fare) { try { $p.ProcessorAffinity = [IntPtr]$limite; $p.Id } catch { } }
+}
+
+# Chi nasce da un programma limitato nasce limitato: si aggiunge al ricordo, così torna libero insieme a lui
+function Adotta-Core($foto, $idGioco = -5) {
+    $s = Leggi-Stato; if (-not $s.core.Count) { return }
+    $noti = @{}; foreach ($r in $s.core) { $noti[[int]$r.id] = $r }
+    $candidati = @(Scegli-Sfondo $foto $idGioco ([Diagnostics.Process]::GetCurrentProcess().SessionId) $true); $n = 0
+    do {
+        $altri = $false
+        foreach ($c in $candidati) {
+            $padre = $noti[$c.Padre]; if (-not $padre -or $noti[$c.Id]) { continue }
+            try {
+                $p = Get-Process -Id $c.Id -ErrorAction Stop; $avvio = $p.StartTime.Ticks
+                if ("$([long]$p.ProcessorAffinity)" -ne $padre.limite -or $avvio -lt [long]$padre.da) { continue }
+                $noti[$c.Id] = [pscustomobject]@{ id = $c.Id; nome = $c.Nome; avvio = "$avvio"; prima = $padre.prima; limite = $padre.limite; da = "$avvio"; capo = $padre.capo }
+                $s.core = @($s.core) + $noti[$c.Id]; $altri = $true; $n++
+            } catch { }
+        }
+    } while ($altri)
+    if ($n) { Salva-Stato $s }
+}
+
+# Ridà tutti i core a chi corrisponde al filtro (senza filtro: a tutti)
+function Rimetti-Core([scriptblock]$filtro = { $true }) {
+    $s = Leggi-Stato; if (-not $s.core.Count) { return }
+    $via = @($s.core | Where-Object $filtro); if (-not $via.Count) { return }
+    foreach ($r in $via) {
+        try { $p = Get-Process -Id $r.id -ErrorAction Stop; if ($p.ProcessName -eq $r.nome -and "$($p.StartTime.Ticks)" -eq $r.avvio -and "$([long]$p.ProcessorAffinity)" -eq $r.limite) { $p.ProcessorAffinity = [IntPtr][long]$r.prima } } catch { }
+    }
+    $s.core = @($s.core | Where-Object { $via -notcontains $_ }); Salva-Stato $s
+}
+
 # Fotografia dei processi letta da WMI: nessun processo viene aperto
 function Foto-Processi {
     $f = @{}
@@ -455,7 +520,8 @@ function Protetto($nome) { foreach ($n in $ProteggiBase + $Cfg.bilanciamento.pro
 
 # Chi disturba: solo se il processore è davvero carico, e solo chi ne usa tanto. Il gioco e la sua famiglia sono esclusi.
 # Il consumo si somma per programma: col processore conteso ogni singolo processo ne ottiene poco e da solo sembrerebbe innocuo.
-function Scegli-Disturbatori($prima, $dopo, $secondi, $nCore, $g, $cfgB) {
+# Chi è già frenato ($gia) si giudica solo dal suo consumo: frenandolo il processore si scarica, e liberarlo per questo lo farebbe ricominciare.
+function Scegli-Disturbatori($prima, $dopo, $secondi, $nCore, $g, $cfgB, $gia = @()) {
     $tot = 0; $candidati = @()
     $cartella = if ($dopo[$g.Id] -and $dopo[$g.Id].Percorso) { (Split-Path $dopo[$g.Id].Percorso) + '\*' } else { $null }
     foreach ($p in $dopo.Values) {
@@ -469,8 +535,9 @@ function Scegli-Disturbatori($prima, $dopo, $secondi, $nCore, $g, $cfgB) {
         foreach ($n in $ProteggiBase + $cfgB.proteggi) { if ($p.Nome -like $n) { $protetto = $true; break } }
         if (-not $protetto) { $candidati += [pscustomobject]@{ Id = $p.Id; Nome = $p.Nome; Core = $core } }
     }
-    if (100 * $tot / $nCore -lt $cfgB.cpuTotaleMinima) { return @() }
+    $scarico = 100 * $tot / $nCore -lt $cfgB.cpuTotaleMinima
     foreach ($n in ($candidati | Group-Object Nome)) {
+        if ($scarico -and $gia -notcontains $n.Name) { continue }
         $somma = ($n.Group | Measure-Object Core -Sum).Sum
         if ($somma -ge $cfgB.coreMinimi) { [pscustomobject]@{ Nome = $n.Name; Core = [math]::Round($somma, 1); Ids = @($n.Group.Id) } }
     }
@@ -481,14 +548,16 @@ function Bilancia($g) {
     $classe = if ($Cfg.sfondo.attivo) { 'Idle' } else { 'BelowNormal' }   # se lo sfondo è già un gradino sotto, chi esagera scende all'ultimo
     $ora = Get-Date; $dopo = Foto-Processi
     if ($g.Foto) {
-        $dist = @(Scegli-Disturbatori $g.Foto $dopo ([math]::Max(0.5, ($ora - $g.FotoOra).TotalSeconds)) ([Environment]::ProcessorCount) $g $Cfg.bilanciamento)
+        $dist = @(Scegli-Disturbatori $g.Foto $dopo ([math]::Max(0.5, ($ora - $g.FotoOra).TotalSeconds)) ([Environment]::ProcessorCount) $g $Cfg.bilanciamento @($g.Frenati.Keys))
+        Adotta-Core $dopo $g.Id
         $nomi = @($dist | ForEach-Object { $_.Nome })
         foreach ($d in $dist) {
             $g.Conta[$d.Nome] = 1 + $g.Conta[$d.Nome]
             if ($g.Conta[$d.Nome] -lt $Cfg.bilanciamento.letture) { continue }
             $nuovi = @($d.Ids | Where-Object { Cambia-Priorita $_ $d.Nome $classe })
-            if (-not $nuovi) { continue }
-            if (-not $g.Frenati.ContainsKey($d.Nome)) { $g.Frenati[$d.Nome] = @{ Calma = 0; Ids = @() }; Scrivi "  Bilanciamento: $($d.Nome) usava $($d.Core) core, ora cede il passo al gioco" }
+            $spostati = @(Limita-Core @($d.Ids | ForEach-Object { [pscustomobject]@{ Id = $_; Nome = $d.Nome } }) $d.Nome)
+            if (-not $nuovi -and -not $spostati) { continue }
+            if (-not $g.Frenati.ContainsKey($d.Nome)) { $g.Frenati[$d.Nome] = @{ Calma = 0; Ids = @() }; Scrivi "  Bilanciamento: $($d.Nome) usava $($d.Core) thread, ora cede il passo al gioco$(if ($spostati) { " e resta su $($Cfg.bilanciamento.coreConcessi) core" })" }
             $g.Frenati[$d.Nome].Ids += $nuovi
         }
         foreach ($n in @($g.Conta.Keys)) { if ($nomi -notcontains $n) { $g.Conta.Remove($n) } }
@@ -496,10 +565,10 @@ function Bilancia($g) {
         foreach ($n in @($g.Frenati.Keys)) {
             if ($nomi -contains $n) { $g.Frenati[$n].Calma = 0; continue }
             $g.Frenati[$n].Calma++
-            if ($g.Frenati[$n].Calma -ge 3) { Rimetti-Priorita $g.Frenati[$n].Ids; $g.Frenati.Remove($n); Scrivi "  Bilanciamento: $n si è calmato, torna come prima" }
+            if ($g.Frenati[$n].Calma -ge 3) { Rimetti-Priorita $g.Frenati[$n].Ids; Rimetti-Core { $_.capo -eq $n }; $g.Frenati.Remove($n); Scrivi "  Bilanciamento: $n si è calmato, torna come prima" }
         }
     }
-    Segna 'processore' $(if ($g.Frenati.Count) { "Frenati adesso: $(@($g.Frenati.Keys) -join ', ')" } else { 'Nessun programma disturba il gioco' })
+    Segna 'processore' $(if ($g.Frenati.Count) { "Frenati adesso$(if (@((Leggi-Stato).core).Count) { ", su $($Cfg.bilanciamento.coreConcessi) core" }): $(@($g.Frenati.Keys) -join ', ')" } else { 'Nessun programma disturba il gioco' })
     $g.Foto = $dopo; $g.FotoOra = $ora
 }
 
@@ -593,11 +662,16 @@ function Alleggerisci-Ram {
 
 # ---------- Misura dei fotogrammi ----------
 
+# Prima la cartella del programma aperto, poi quella annotata in Windows: ne può restare una vecchia di un'altra installazione
+function Cartelle-RivaTuner {
+    @(  (Get-CimInstance Win32_Process -Filter "Name='RTSS.exe'" -Property ExecutablePath -ErrorAction SilentlyContinue).ExecutablePath
+        foreach ($k in 'HKLM:\SOFTWARE\WOW6432Node\Unwinder\RTSS', 'HKLM:\SOFTWARE\Unwinder\RTSS') { (Get-ItemProperty $k -ErrorAction SilentlyContinue).InstallPath }
+        "${env:ProgramFiles(x86)}\RivaTuner Statistics Server"
+    ) | Where-Object { $_ } | ForEach-Object { if ($_ -like '*.exe') { Split-Path $_ } else { "$_".TrimEnd('\') } } | Select-Object -Unique
+}
 function Trova-PresentMon {
     if ($Cfg.fotogrammi.presentMon) { if (Test-Path -LiteralPath $Cfg.fotogrammi.presentMon) { return $Cfg.fotogrammi.presentMon }; Scrivi "PresentMon non trovato in $($Cfg.fotogrammi.presentMon)"; return $null }
-    $cartelle = @("${env:ProgramFiles(x86)}\RivaTuner Statistics Server")
-    foreach ($k in 'HKLM:\SOFTWARE\WOW6432Node\Unwinder\RTSS', 'HKLM:\SOFTWARE\Unwinder\RTSS') { $v = (Get-ItemProperty $k -ErrorAction SilentlyContinue).InstallPath; if ($v) { $cartelle += $(if ($v -like '*.exe') { Split-Path $v } else { $v }) } }
-    foreach ($c in $cartelle) {
+    foreach ($c in Cartelle-RivaTuner) {
         $f = Get-ChildItem "$c\Plugins\Client\PresentMonDataProvider\PresentMon-2*-x64.exe" -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
         if ($f) { return $f.FullName }
     }
@@ -606,22 +680,27 @@ function Trova-PresentMon {
 }
 
 # Millisecondi di ogni fotogramma. Se il gioco ha più superfici si tiene quella con più fotogrammi.
+# In $script:Presentazione resta come arrivano allo schermo: direttamente («Independent Flip») o passando dal compositore di Windows («Composed»).
 function Leggi-Fotogrammi($csv) {
-    $gruppi = @{}; $iMs = -1; $iSup = -1
+    $gruppi = @{}; $modi = @{}; $iMs = -1; $iSup = -1; $script:Presentazione = ''
     $r = New-Object IO.StreamReader $csv
     try {
         $testa = "$($r.ReadLine())".Split(',')
-        $iMs = [array]::IndexOf($testa, 'MsBetweenPresents'); $iSup = [array]::IndexOf($testa, 'SwapChainAddress')
+        $iMs = [array]::IndexOf($testa, 'MsBetweenPresents'); $iSup = [array]::IndexOf($testa, 'SwapChainAddress'); $iModo = [array]::IndexOf($testa, 'PresentMode')
         if ($iMs -lt 0 -or $iSup -lt 0) { return @() }
         while ($null -ne ($riga = $r.ReadLine())) {
             $c = $riga.Split(','); $ms = 0.0
             if ($c.Length -ne $testa.Length -or -not [double]::TryParse($c[$iMs], 'Float', [cultureinfo]::InvariantCulture, [ref]$ms) -or $ms -le 0) { continue }
             if (-not $gruppi.ContainsKey($c[$iSup])) { $gruppi[$c[$iSup]] = New-Object Collections.Generic.List[double] }
             $gruppi[$c[$iSup]].Add($ms)
+            if ($iModo -ge 0) { $modi["$($c[$iSup])|$($c[$iModo])"]++ }
         }
     } finally { $r.Dispose() }
     if (-not $gruppi.Count) { return @() }
-    return ($gruppi.Values | Sort-Object Count -Descending | Select-Object -First 1).ToArray()
+    $sup = ($gruppi.GetEnumerator() | Sort-Object { $_.Value.Count } -Descending | Select-Object -First 1).Key
+    $m = $modi.GetEnumerator() | Where-Object { $_.Key -like "$sup|*" } | Sort-Object Value -Descending | Select-Object -First 1
+    if ($m) { $script:Presentazione = $m.Key.Split('|')[1] }
+    return $gruppi[$sup].ToArray()
 }
 
 # FPS medi, 1% low (media dell'1% di fotogrammi più lenti) e scatti: fotogrammi lunghi almeno 2,5 volte il normale e oltre 20 ms
@@ -641,7 +720,7 @@ function Misura-Fotogrammi($g) {
         if (-not $g.Pm.HasExited) { return }
         $csv = $g.PmFile
         try {
-            if (Test-Path -LiteralPath $csv) { $f = @(Leggi-Fotogrammi $csv); if ($f.Count) { $g.Ms.AddRange([double[]]$f); $g.Ultima = Conti-Fotogrammi $f; Pubblica } }
+            if (Test-Path -LiteralPath $csv) { $f = @(Leggi-Fotogrammi $csv); if ($f.Count) { $g.Ms.AddRange([double[]]$f); $g.Ultima = Conti-Fotogrammi $f; $g.Presentazione = $script:Presentazione; Controlla-Presentazione $g; Pubblica } }
             elseif ($g.Pm.ExitCode -ne 0 -and -not $script:PmMuto) { Scrivi '  PresentMon non ha registrato: serve far parte del gruppo «Performance Log Users» (vedi README)'; $script:PmMuto = $true }
         } catch { Scrivi "  fotogrammi non letti: $($_.Exception.Message)" }
         Remove-Item -LiteralPath $csv -ErrorAction SilentlyContinue
@@ -677,7 +756,7 @@ function Scegli-Modo($nome) {
 
 function Nuova-Partita($t) {
     [pscustomobject]@{
-        Id = $t.Id; Nome = $t.Nome; Inizio = Get-Date; Modo = Scegli-Modo $t.Nome; UltimoUso = Get-Date; UltimoControllo = Get-Date
+        Id = $t.Id; Nome = $t.Nome; Percorso = "$($t.Percorso)"; Presentazione = ''; Inizio = Get-Date; Modo = Scegli-Modo $t.Nome; UltimoUso = Get-Date; UltimoControllo = Get-Date
         Watt = New-Object Collections.Generic.List[double]; Limite = New-Object Collections.Generic.List[double]; Gradi = New-Object Collections.Generic.List[double]
         Video = New-Object Collections.Generic.List[double]; Ram = New-Object Collections.Generic.List[double]; Ms = New-Object Collections.Generic.List[double]
         Ultima = $null; Titolo = Titolo-Gioco $t.Percorso $t.Nome; LiberatiGB = 0.0; Sfondo = 0; PiccoGB = 0.0; ModelliRimasti = $false; Foto = $null; FotoOra = $null; Conta = @{}; Frenati = @{}
@@ -688,10 +767,14 @@ function Nuova-Partita($t) {
 function Entra-In-Gioco($g, $descr) {
     Scrivi "GIOCO rilevato: $descr - modo $($g.Modo)"
     $script:Fatto = @{}; $script:OllamaMuto = $false; $script:ComfyLiberato = $false; $script:PmMuto = $false
-    if ($g.Modo -ne 'attiva') { if (Test-Path -LiteralPath $FileStato) { $null = Ripristina }; return }   # la misura «senza» deve partire dal PC com'è di solito
+    if ($g.Modo -ne 'attiva') { if (Test-Path -LiteralPath $FileStato) { $null = Ripristina }; try { Controlla-Disco $g } catch { Scrivi "  disco non controllato: $($_.Exception.Message)" }; return }   # la misura «senza» deve partire dal PC com'è di solito
     if (-not (Test-Path -LiteralPath $FileStato)) { Salva-Stato @{ contenitori = @(); priorita = @() } }
+    # Il gioco non si tocca mai. Unica eccezione: se prima di riconoscerlo era stato frenato come un programma qualsiasi, gli si ridà ciò che gli era stato tolto
+    $s = Leggi-Stato
+    if (@($s.priorita | Where-Object { $_.id -eq $g.Id }).Count) { Rimetti-Priorita @($g.Id) }
+    if (@($s.core | Where-Object { $_.id -eq $g.Id }).Count) { Rimetti-Core { $_.id -eq $g.Id } }
     # Un errore in un passo non deve saltare gli altri
-    foreach ($passo in { Bilancia $g }, { Svuota-Ollama $g }, { Svuota-ComfyUI }, { Chiudi-Programmi }, { Ferma-Contenitori }, { Rallenta-Fissi }, { Frena-Sfondo $g }, { Cambia-Piano }, { Alleggerisci-Ram }, { Controlla-Potenza }) {
+    foreach ($passo in { Bilancia $g }, { Svuota-Ollama $g }, { Svuota-ComfyUI }, { Chiudi-Programmi }, { Ferma-Contenitori }, { Rallenta-Fissi }, { Frena-Sfondo $g }, { Cambia-Piano }, { Alleggerisci-Ram }, { Controlla-Potenza }, { Controlla-Disco $g }) {
         try { & $passo; Pubblica } catch { Scrivi "  errore in «$("$passo".Trim())»: $($_.Exception.Message)" }
     }
 }
@@ -708,8 +791,8 @@ function Controllo-Minuto($g, $uso) {
 
 # $true solo quando è davvero tutto a posto; altrimenti si riprova al giro dopo (Docker all'avvio ci mette un po')
 function Ripristina {
-    try { Adotta-Figli (Foto-Processi) } catch { Scrivi "  programmi figli non controllati: $($_.Exception.Message)" }
-    Rimetti-Priorita; Rimetti-Piano; Riapri-Programmi
+    try { $foto = Foto-Processi; Adotta-Figli $foto; Adotta-Core $foto } catch { Scrivi "  programmi figli non controllati: $($_.Exception.Message)" }
+    Rimetti-Core; Rimetti-Priorita; Rimetti-Piano; Riapri-Programmi
     $s = Leggi-Stato
     foreach ($c in @($s.contenitori)) {
         $null = Comando 'docker' "start $c" 60
@@ -733,12 +816,17 @@ function Finisci-Partita($g) {
         Inizio = $g.Inizio.ToString('yyyy-MM-dd HH:mm'); Gioco = $g.Nome; Modo = $g.Modo; Minuti = [math]::Round(((Get-Date) - $g.Inizio).TotalMinutes, 1)
         FpsMedi = $c.Fps; Fps1Low = $c.Low1; FotogrammaPeggioreMs = $c.PeggioreMs; ScattiAlMinuto = $c.ScattiAlMinuto; FotogrammiMisurati = $g.Ms.Count
         WattMedi = Media $g.Watt; LimiteWattMinimo = Minimo $g.Limite; GradiMassimi = Massimo $g.Gradi
-        MemoriaVideoMassimaGB = Massimo $g.Video; MemoriaVideoGiocoGB = $g.PiccoGB; RamLiberaMinimaGB = Minimo $g.Ram; Titolo = $g.Titolo
+        MemoriaVideoMassimaGB = Massimo $g.Video; MemoriaVideoGiocoGB = $g.PiccoGB; RamLiberaMinimaGB = Minimo $g.Ram; Titolo = $g.Titolo; Presentazione = $g.Presentazione
     }
     Scrivi ('  Rapporto: ' + (($riga.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ', '))
-    # File di una versione precedente, senza la colonna Titolo: si completa una volta sola
-    if ((Test-Path -LiteralPath $FilePartite) -and (Get-Content -LiteralPath $FilePartite -TotalCount 1 -Encoding UTF8) -notlike '*Titolo*') {
-        $v = @(Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8 | Select-Object *, @{ n = 'Titolo'; e = { $_.Gioco } }); $v | Export-Csv -LiteralPath $FilePartite -NoTypeInformation -Delimiter ';' -Encoding UTF8
+    # File di una versione precedente: si aggiungono una volta sola le colonne che mancano
+    if (Test-Path -LiteralPath $FilePartite) {
+        $testa = "$(Get-Content -LiteralPath $FilePartite -TotalCount 1 -Encoding UTF8)"; $mancano = @('Titolo', 'Presentazione' | Where-Object { $testa -notlike "*$_*" })
+        if ($mancano) {
+            $v = @(Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8)
+            foreach ($x in $v) { foreach ($c in $mancano) { $x | Add-Member -NotePropertyName $c -NotePropertyValue $(if ($c -eq 'Titolo') { $x.Gioco } else { '' }) } }
+            $v | Export-Csv -LiteralPath $FilePartite -NoTypeInformation -Delimiter ';' -Encoding UTF8
+        }
     }
     $riga | Export-Csv -LiteralPath $FilePartite -Append -NoTypeInformation -Delimiter ';' -Encoding UTF8
     try { Impara-Memoria $g } catch { Scrivi "  memoria del gioco non salvata: $($_.Exception.Message)" }
@@ -765,16 +853,157 @@ function Confronta-Partite($partite) {
     }
 }
 
+# ---------- Dischi USB: sola lettura ----------
+
+function Dischi-Usb {
+    $ns = 'root/Microsoft/Windows/Storage'; $usb = @{}
+    foreach ($d in Get-CimInstance -Namespace $ns -ClassName MSFT_Disk -Filter 'BusType=7' -ErrorAction SilentlyContinue) { $usb[[int]$d.Number] = "$($d.FriendlyName)".Trim() }
+    if (-not $usb.Count) { return }
+    foreach ($p in Get-CimInstance -Namespace $ns -ClassName MSFT_Partition -ErrorAction SilentlyContinue) {
+        if ([int][char]$p.DriveLetter -and $usb.ContainsKey([int]$p.DiskNumber)) { [pscustomobject]@{ Lettera = "$($p.DriveLetter)"; Numero = [int]$p.DiskNumber; Nome = $usb[[int]$p.DiskNumber] } }
+    }
+}
+function Disco-Con-Giochi($l) {
+    if (@($script:Cartelle | Where-Object { $_ -like "${l}:*" }).Count) { return $true }
+    foreach ($c in 'XboxGames', 'SteamLibrary\steamapps', 'Steam\steamapps', 'Program Files (x86)\Steam\steamapps') { if (Test-Path -LiteralPath "${l}:\$c") { return $true } }
+    return $false
+}
+
+# Il collegamento USB a cui è attaccato un disco: è con questo nome che Windows ne annota gli scollegamenti
+function Collegamento-Usb($numero) {
+    $d = Get-CimInstance Win32_DiskDrive -Filter "Index=$numero" -ErrorAction Stop
+    $e = Get-CimInstance Win32_PnPEntity -Filter "DeviceID='$($d.PNPDeviceID.Replace('\', '\\'))'" -ErrorAction Stop
+    "$((Invoke-CimMethod -InputObject $e -MethodName GetDeviceProperties -Arguments @{ devicePropertyKeys = [string[]]@('DEVPKEY_Device_Parent') } -ErrorAction Stop).deviceProperties[0].Data)"
+}
+# Dispositivi spariti senza «Rimozione sicura»
+function Eventi-Scollegamento($dal) {
+    Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Kernel-PnP/Device Management'; Id = 1010; StartTime = $dal } -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ Ora = $_.TimeCreated; Dispositivo = "$($_.Properties[0].Value)" } }
+}
+# Letture o scritture non riuscite
+function Eventi-Disco($dal) {
+    Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'disk'; Id = 7, 11, 51, 153, 154; StartTime = $dal } -ErrorAction SilentlyContinue | ForEach-Object { if ("$($_.Properties[0].Value)" -match 'Harddisk(\d+)') { [pscustomobject]@{ Ora = $_.TimeCreated; Numero = [int]$Matches[1] } } }
+}
+function Problemi-Dischi($dischi) {
+    $dal = (Get-Date).AddDays(-7); $acceso = (Get-CimInstance Win32_OperatingSystem -Property LastBootUpTime).LastBootUpTime
+    $via = @(Eventi-Scollegamento $dal); $err = @(Eventi-Disco $(if ($acceso -gt $dal) { $acceso } else { $dal }))   # il numero di un disco vale solo fino al riavvio
+    foreach ($d in $dischi) {
+        $nome = try { Collegamento-Usb $d.Numero } catch { '' }
+        $v = @($via | Where-Object { $nome -and $_.Dispositivo -eq $nome }); $r = @($err | Where-Object { $_.Numero -eq $d.Numero })
+        [pscustomobject]@{ Lettera = $d.Lettera; Nome = $d.Nome; Scollegamenti = $v.Count; Errori = $r.Count; Ultimo = (@($v) + @($r) | Sort-Object Ora | Select-Object -Last 1).Ora }
+    }
+}
+function Testo-Disco($d) {
+    $cosa = @(if ($d.Scollegamenti) { "si è scollegato $(if ($d.Scollegamenti -eq 1) { 'una volta' } else { "$($d.Scollegamenti) volte" })" }; if ($d.Errori) { "ha dato $(if ($d.Errori -eq 1) { 'un errore' } else { "$($d.Errori) errori" })" }) -join ' e '
+    "$($d.Nome) ($($d.Lettera):) $cosa negli ultimi 7 giorni, l'ultima volta il $($d.Ultimo.ToString('dd/MM')) alle $($d.Ultimo.ToString('HH:mm')). Se non l'hai staccato tu, prova un'altra porta USB e un altro cavo: un gioco installato qui può bloccarsi."
+}
+
+# A inizio partita: il gioco sta su un disco USB che ha dato problemi? Una sola notifica per ogni nuovo problema.
+$script:DischiAvvisati = @{}
+function Controlla-Disco($g) {
+    if ($g.Percorso -notmatch '^([A-Za-z]):') { return }
+    $l = $Matches[1]; $d = @(Dischi-Usb | Where-Object Lettera -eq $l); if (-not $d) { return }
+    $p = @(Problemi-Dischi $d)[0]
+    if (-not $p.Scollegamenti -and -not $p.Errori) { Segna 'disco' "Il gioco è sul disco USB ${l}: nessun problema negli ultimi 7 giorni"; return }
+    $testo = Testo-Disco $p; Segna 'disco' $testo 'attenzione'
+    if ($script:DischiAvvisati[$l] -ne "$($p.Ultimo)") { $script:DischiAvvisati[$l] = "$($p.Ultimo)"; Avvisa "Il gioco è su un disco USB. $testo" }
+}
+
+# ---------- Schermo e scheda NVIDIA: sola lettura ----------
+
+# Impostazioni globali del Pannello NVIDIA: @{ codice = valore }. Mancano quelle mai cambiate. $null senza driver NVIDIA.
+function Leggi-Nvidia {
+    if (-not ('ModalitaGioco.Nvidia' -as [type])) { return $null }
+    try { $r = [ModalitaGioco.Nvidia]::Impostazioni() } catch { return $null }
+    if (-not $r) { return $null }
+    $h = @{}; foreach ($k in $r.Keys) { $h[[int]$k] = [int]$r[$k] }; return $h
+}
+function Valore-Nv($nv, $id, $base = 0) { if ($nv -and $nv.ContainsKey($id)) { $nv[$id] } else { $base } }
+$NvVSync = 0x00A879CF; $NvLimite = 0x10835002; $NvPotenza = 0x1057EB71; $NvLatenza = 0x007BA09E; $NvTexture = 0x00CE2691; $NvCache = 0x00AC8497; $NvModello = 0x10E41DF3; $NvModelloSi = 0x10E41E01; $NvDlss = 0x10AFB768; $NvGsync = 0x1194F158; $NvVrr = 0x1094F1F7
+$VSyncNo = 0x08416747; $VSyncSi = 0x47814940
+# 0 = spento, 1 = solo a schermo intero, 2 = anche in finestra
+function Modo-Gsync($nv) { if (Valore-Nv $nv $NvGsync) { Valore-Nv $nv $NvVrr } else { 0 } }
+
+# MPO: permette ai giochi in finestra senza bordi di arrivare allo schermo senza passare dal compositore
+function Mpo-Spento {
+    (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -ErrorAction SilentlyContinue).DisableOverlays -eq 1 -or (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\Dwm' -ErrorAction SilentlyContinue).OverlayTestMode -eq 5
+}
+function Limite-RivaTuner {
+    if (-not (Get-Process RTSS -ErrorAction SilentlyContinue)) { return 0 }
+    foreach ($c in Cartelle-RivaTuner) {
+        if (-not (Test-Path -LiteralPath "$c\Profiles\Global")) { continue }
+        $f = Sezione-Ini ([IO.File]::ReadAllText("$c\Profiles\Global")) 'Framerate'; $n = Numero $f.Limit; $d = Numero $f.LimitDenominator
+        if ($n) { return [math]::Round($n / $(if ($d) { $d } else { 1 })) }
+        return 0
+    }
+    return 0
+}
+
+function Avvisi-Schermo($hz, $nv, $mpoSpento, $rivaTuner, $ultima) {
+    $e = { param($nome, $esito, $testo, $apri = '') [pscustomobject]@{ Nome = $nome; Esito = $esito; Testo = $testo; Apri = $apri; Obiettivo = '' } }
+    $gsync = Modo-Gsync $nv; $dati = 0; $composto = $gsync -eq 1 -and $ultima -and $ultima.Presentazione -like 'Composed*' -and $ultima.Presentazione -notlike '*Independent*'
+    if ($composto) {
+        & $e 'G-Sync' 'attenzione' "È attivo solo a schermo intero, ma nell'ultima partita ($($ultima.Titolo)) le immagini passavano dal compositore di Windows: probabilmente G-Sync non lavorava. Prova lo schermo intero esclusivo nel gioco$(if ($mpoSpento) { ', oppure riattiva MPO, che su questo PC è spento' })." 'ms-settings:display-advancedgraphics-default'; $dati++
+    } elseif ($gsync -eq 1 -and $mpoSpento) {
+        & $e 'MPO' 'info' 'È spento: di solito si fa contro lo sfarfallio. Però i giochi in finestra senza bordi passano dal compositore di Windows, e lì G-Sync impostato «solo a schermo intero» non lavora.'; $dati++
+    }
+    if ($gsync -and (Valore-Nv $nv $NvVSync) -eq $VSyncNo) { & $e 'V-Sync con G-Sync' 'info' 'Nel Pannello NVIDIA V-Sync è disattivata. Va bene se cerchi la risposta più rapida. Se vedi righe orizzontali, attivala lì e lasciala spenta nei giochi.'; $dati++ }
+    $limiti = @(if ($rivaTuner) { [pscustomobject]@{ Dove = 'RivaTuner'; Fps = $rivaTuner } }; $n = (Valore-Nv $nv $NvLimite) -band 0x3FF; if ($n) { [pscustomobject]@{ Dove = 'nel Pannello NVIDIA'; Fps = $n } }) | Sort-Object Fps
+    $l = @($limiti)[0]
+    if ($l -and $hz -and $l.Fps -lt $hz * 0.75) {
+        & $e 'Limite di FPS' 'attenzione' "$(if ($l.Dove -eq 'RivaTuner') { 'RivaTuner ferma' } else { 'Il Pannello NVIDIA ferma' }) i giochi a $($l.Fps) FPS, ma lo schermo arriva a $hz Hz. Se l'hai scelto tu, per esempio per tenerli costanti, va bene così. Altrimenti stai perdendo fluidità."; $dati++
+    }
+    if (-not $dati -and $hz) { & $e 'Schermo e limiti di FPS' 'ok' $(if ($l) { "Limite a $($l.Fps) FPS, adatto a $hz Hz." } else { 'Nessun limite di FPS nascosto.' }) }
+}
+
+# Durante la partita: G-Sync solo a schermo intero e immagini che passano dal compositore non vanno d'accordo
+function Controlla-Presentazione($g) {
+    if (-not $g.Presentazione -or (Modo-Gsync (Leggi-Nvidia)) -ne 1) { return }
+    if ($g.Presentazione -like 'Composed*' -and $g.Presentazione -notlike '*Independent*') {
+        if (-not $script:Fatto.schermo -or $script:Fatto.schermo.Esito -ne 'attenzione') { Scrivi "  Schermo: G-Sync è attivo solo a schermo intero, ma il gioco passa dal compositore ($($g.Presentazione))" }
+        Segna 'schermo' 'Il gioco passa dal compositore di Windows: probabilmente G-Sync non lavora. Prova lo schermo intero esclusivo.' 'attenzione'
+    } else { Segna 'schermo' 'Le immagini arrivano dirette allo schermo' }
+}
+
+# Consigli per tre obiettivi. Non cambiano niente: dicono com'è, come converrebbe e perché.
+function Consigli-Nvidia($nv, $hz) {
+    $gsync = [bool](Modo-Gsync $nv); $sotto = if ($hz) { [int][math]::Floor($hz - $hz * $hz / 3600) } else { 0 }   # 144 -> 138, 240 -> 224
+    $nomeVSync = @{ $VSyncNo = 'disattivata'; $VSyncSi = 'attivata'; 0x60925292 = 'la decide il gioco'; 0x18888888 = 'rapida' }
+    $nomeTexture = @{ -10 = 'alta qualità'; 0 = 'qualità'; 10 = 'prestazioni'; 20 = 'prestazioni elevate' }
+    $nomeDlss = @{ 0 = 'prestazioni'; 1 = 'bilanciato'; 2 = 'qualità'; 3 = 'lo scegli nel gioco'; 4 = 'DLAA'; 5 = 'prestazioni ultra' }
+    $dice = { param($t, $x) if ($t.ContainsKey([int]$x)) { $t[[int]$x] } else { 'valore particolare' } }
+    $vs = Valore-Nv $nv $NvVSync 0x60925292; $lim = (Valore-Nv $nv $NvLimite) -band 0x3FF; $pot = Valore-Nv $nv $NvPotenza 5; $lat = Valore-Nv $nv $NvLatenza; $tex = Valore-Nv $nv $NvTexture; $cache = Valore-Nv $nv $NvCache -1
+    $mod = if (Valore-Nv $nv $NvModelloSi) { Valore-Nv $nv $NvModello } else { 0 }; $dlss = Valore-Nv $nv $NvDlss 3
+    foreach ($o in 'fps', 'equilibrato', 'qualita') {
+        $r = { param($nome, $ora, $giusto, $consiglio, $perche) [pscustomobject]@{ Nome = $nome; Esito = $(if ($giusto) { 'ok' } else { 'info' }); Testo = "Ora: $ora. $(if ($giusto) { 'Va bene così.' } else { "Consigliato: $consiglio." })`n$perche"; Apri = ''; Obiettivo = $o } }
+        $max = $o -eq 'fps'
+        if ($max) { & $r 'Sincronizzazione verticale' (& $dice $nomeVSync $vs) ($vs -eq $VSyncNo) 'disattivata' 'Nessun fotogramma aspetta lo schermo. In cambio puoi vedere righe orizzontali.' }
+        elseif ($gsync) { & $r 'Sincronizzazione verticale' (& $dice $nomeVSync $vs) ($vs -eq $VSyncSi) 'attivata qui e spenta nei giochi' 'Insieme a G-Sync toglie le righe orizzontali anche quando gli FPS oscillano.' }
+        else { & $r 'Sincronizzazione verticale' (& $dice $nomeVSync $vs) ($vs -eq 0x60925292) 'la decide il gioco' 'Senza G-Sync conviene scegliere gioco per gioco.' }
+        if ($max -or -not $gsync) { & $r 'Frequenza fotogrammi massima' $(if ($lim) { "$lim FPS" } else { 'nessun limite' }) (-not $lim) 'nessun limite' 'Un limite qui vale per tutti i giochi.' }
+        elseif ($sotto) { & $r 'Frequenza fotogrammi massima' $(if ($lim) { "$lim FPS" } else { 'nessun limite' }) ($lim -ge $sotto - 6 -and $lim -le $hz - 2) "circa $sotto FPS" "Poco sotto i $hz Hz dello schermo, così G-Sync lavora sempre. Se lo schermo sfarfalla nelle scene scure, conta che gli FPS restino costanti." }
+        & $r 'Filtro texture, qualità' (& $dice $nomeTexture $tex) $(if ($max) { $tex -eq 20 } elseif ($o -eq 'qualita') { $tex -eq -10 } else { $tex -eq 0 }) $(if ($max) { 'prestazioni elevate' } elseif ($o -eq 'qualita') { 'alta qualità' } else { 'qualità' }) 'Sulle schede recenti la differenza di FPS è piccola.'
+        & $r 'Modalità bassa latenza' $(if ($lat -eq 1) { 'attivata' } elseif ($lat) { "$lat fotogrammi" } else { 'disattivata' }) (-not $lat) 'disattivata' 'Se il gioco ha NVIDIA Reflex usa quello, che lavora meglio. Senza Reflex puoi provarla nel singolo gioco.'
+        & $r 'Gestione dell''alimentazione' $(if ($pot -eq 1) { 'prestazioni massime' } else { 'normale' }) ($pot -ne 1) 'normale' 'La scheda sale da sola quando serve. «Prestazioni massime» consuma di più anche a riposo.'
+        & $r 'Cache degli shader' $(if ($cache -eq -1) { 'predefinita' } elseif ($cache -eq 0) { 'spenta' } elseif ($cache -ge 1024) { "$([math]::Round($cache / 1024)) GB" } else { "$cache MB" }) ($cache -eq -1 -or $cache -ge 10240) 'predefinita, oppure almeno 10 GB' 'Se è troppo piccola gli shader si ricreano, e il gioco va a scatti.'
+        & $r 'Modello DLSS' $(if ($mod -eq 0x00FFFFFF) { 'quello scelto da NVIDIA' } elseif ($mod -ge 1 -and $mod -le 26) { "modello $([char](64 + $mod))" } elseif ($mod) { 'valore particolare' } else { 'lo decide il gioco' }) ($mod -eq 0x00FFFFFF) 'la voce «Consigliato» dell''app NVIDIA' 'Sceglie il modello adatto a ogni modalità DLSS, anche nei giochi che ne usano uno vecchio.'
+        $meta = if ($max) { 'Prestazioni, o Prestazioni ultra in 4K' } elseif ($o -eq 'qualita') { 'DLAA, o Qualità se gli FPS non bastano' } else { 'Qualità, poi Bilanciato se gli FPS non bastano' }
+        & $r 'DLSS nei giochi' (& $dice $nomeDlss $dlss) $false $meta 'È la voce che cambia di più gli FPS: si sceglie nel menu grafico di ogni gioco.'
+    }
+}
+
 # ---------- Controllo del PC: sola lettura ----------
 
 function Controlli-PC {
-    $e = { param($nome, $esito, $testo, $apri = '') [pscustomobject]@{ Nome = $nome; Esito = $esito; Testo = $testo; Apri = $apri } }
+    $e = { param($nome, $esito, $testo, $apri = '') [pscustomobject]@{ Nome = $nome; Esito = $esito; Testo = $testo; Apri = $apri; Obiettivo = '' } }
     $s = Stato-Scheda
     $v = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.CurrentRefreshRate -gt 1 -and $_.MaxRefreshRate -gt 1 } | Sort-Object CurrentHorizontalResolution -Descending | Select-Object -First 1
     if ($v) {
         if ($v.CurrentRefreshRate -lt $v.MaxRefreshRate - 2) { & $e 'Frequenza dello schermo' 'attenzione' "È a $($v.CurrentRefreshRate) Hz ma può arrivare a $($v.MaxRefreshRate): stai perdendo fluidità." 'ms-settings:display-advanced' }
         else { & $e 'Frequenza dello schermo' 'ok' "$($v.CurrentRefreshRate) Hz, il massimo per questa risoluzione." }
     }
+    $hz = if ($v) { [int]$v.CurrentRefreshRate } else { 0 }; $nv = Leggi-Nvidia
+    $ultima = if (Test-Path -LiteralPath $FilePartite) { Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8 | Where-Object { $_.Presentazione } | Select-Object -Last 1 }
+    Avvisi-Schermo $hz $nv (Mpo-Spento) (Limite-RivaTuner) $ultima
     if ($s) {
         $m = Watt-Minimi $s; $p = Stato-Profilo
         & $e 'Potenza della scheda video' $(if ($s.Limite -ge $m) { 'ok' } else { 'attenzione' }) "Limite $($s.Limite) W, valore di fabbrica $($s.LimiteFabbrica) W."
@@ -795,5 +1024,11 @@ function Controlli-PC {
     if ((Piano-Attivo) -eq 'a1841308-3541-4fab-bc81-f71556f20b4a') { & $e 'Piano energetico' 'attenzione' 'È su Risparmio energia: frena il processore.' 'ms-settings:powersleep' } else { & $e 'Piano energetico' 'ok' 'Non limita le prestazioni.' }
     $pieni = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue | Where-Object { $_.Size -and $_.FreeSpace / $_.Size -lt 0.08 })
     if ($pieni) { & $e 'Spazio sui dischi' 'attenzione' "Quasi pieni: $(($pieni | ForEach-Object { "$($_.DeviceID) $([math]::Round($_.FreeSpace / 1GB)) GB liberi" }) -join ', ')." 'ms-settings:storagesense' } else { & $e 'Spazio sui dischi' 'ok' 'Nessun disco quasi pieno.' }
+    $usb = @(Dischi-Usb | Where-Object { Disco-Con-Giochi $_.Lettera })
+    if ($usb) {
+        $male = @(Problemi-Dischi $usb | Where-Object { $_.Scollegamenti -or $_.Errori })
+        if ($male) { & $e 'Dischi USB con giochi' 'attenzione' (($male | ForEach-Object { Testo-Disco $_ }) -join "`n") } else { & $e 'Dischi USB con giochi' 'ok' "$(($usb | ForEach-Object { "$($_.Lettera):" }) -join ', ') nessuno scollegamento e nessun errore negli ultimi 7 giorni." }
+    }
     if ($script:PresentMon) { & $e 'Misura degli FPS' 'ok' 'PresentMon trovato.' } else { & $e 'Misura degli FPS' 'info' 'PresentMon non trovato: il rapporto non avrà gli FPS.' }
+    if ($nv) { Consigli-Nvidia $nv $hz }
 }

@@ -12,19 +12,20 @@ namespace ModalitaGioco
 
         static object Fatto(string t) { return new { Testo = t, Esito = "ok" }; }
         static object Partita(string q, string g, string m, int min, double f, double l, double s, int c) { return new { Inizio = q, Gioco = g, Titolo = g, Modo = m, Minuti = min, FpsMedi = f, Fps1Low = l, ScattiAlMinuto = s, GradiMassimi = c }; }
-        static object Controllo(string n, string t, string e = "ok", string a = "") { return new { Nome = n, Testo = t, Esito = e, Apri = a }; }
+        static object Controllo(string n, string t, string e = "ok", string a = "", string o = "") { return new { Nome = n, Testo = t, Esito = e, Apri = a, Obiettivo = o }; }
+        static object Consiglio(string n, string t, string e = "ok") { return Controllo(n, t, e, "", "equilibrato"); }
 
         public static void Riempi(Ponte p)
         {
             p.Config = js.Serialize(new
             {
-                cfg = new { modo = "attiva", sfondo = new { attivo = true }, bilanciamento = new { attivo = true, proteggi = new[] { "musica" } }, potenza = new { controlla = true, profiloAfterburner = 1 }, notificaFine = true, pianoEnergia = "", chiudiProgrammi = new[] { "sincronia" }, alleggerisciRam = new[] { "browser" }, contenitoriDocker = new string[0] },
+                cfg = new { modo = "attiva", sfondo = new { attivo = true }, obiettivo = "equilibrato", bilanciamento = new { attivo = true, limitaCore = true, proteggi = new[] { "musica" } }, potenza = new { controlla = true, profiloAfterburner = 1 }, notificaFine = true, pianoEnergia = "", chiudiProgrammi = new[] { "sincronia" }, alleggerisciRam = new[] { "browser" }, contenitoriDocker = new string[0] },
                 protetti = new[] { "discord", "steam*" }, piani = new[] { new { id = "a", nome = "Bilanciato" }, new { id = "b", nome = "Prestazioni elevate" } }
             });
             p.Stato = js.Serialize(new
             {
                 fase = "gioco", titolo = "Gioco di esempio", nome = "esempio", inizio = DateTime.Now.AddMinutes(-47).ToString("s"), modo = "attiva", modoPartita = "attiva", presentMon = true, fps = 141.2, low1 = 103.8,
-                fatto = new { priorita = Fatto("64 processi in background passano dopo il gioco"), processore = Fatto("Nessun programma disturba il gioco"), video = Fatto("Liberati 4,7 GB di memoria video dai modelli AI"), ram = Fatto("RAM libera da 14,1 a 16,8 GB"), potenza = Fatto("Profilo 1 attivo e verificato, limite 220 W"), programmi = Fatto("Chiusi: sincronia") }
+                fatto = new { priorita = Fatto("64 processi in background passano dopo il gioco"), processore = Fatto("Frenati adesso, su 2 core: conversione"), video = Fatto("Liberati 4,7 GB di memoria video dai modelli AI"), ram = Fatto("RAM libera da 14,1 a 16,8 GB"), potenza = Fatto("Profilo 1 attivo e verificato, limite 220 W"), programmi = Fatto("Chiusi: sincronia") }
             });
             p.Partite = js.Serialize(new
             {
@@ -33,7 +34,12 @@ namespace ModalitaGioco
             });
             p.Controlli = js.Serialize(new[] {
                 Controllo("Frequenza dello schermo", "È a 60 Hz ma può arrivare a 144: stai perdendo fluidità.", "attenzione", "ms-settings:display-advanced"), Controllo("Potenza della scheda video", "Limite 220 W, valore di fabbrica 220 W."), Controllo("Profilo di MSI Afterburner", "Profilo 1 attivo e verificato."),
-                Controllo("Collegamento PCIe", "La scheda usa tutte le 16 linee."), Controllo("Resizable BAR", "Attivo: il processore vede tutta la memoria video."), Controllo("Memoria RAM", "2 moduli a 6000 MT/s."), Controllo("Modalità gioco di Windows", "Accesa."), Controllo("Spazio sui dischi", "Nessun disco quasi pieno.") });
+                Controllo("Collegamento PCIe", "La scheda usa tutte le 16 linee."), Controllo("Resizable BAR", "Attivo: il processore vede tutta la memoria video."), Controllo("Memoria RAM", "2 moduli a 6000 MT/s."), Controllo("Modalità gioco di Windows", "Accesa."), Controllo("Spazio sui dischi", "Nessun disco quasi pieno."),
+                Controllo("Dischi USB con giochi", "Disco di esempio (X:) si è scollegato 2 volte negli ultimi 7 giorni, l'ultima volta il 09/01 alle 21:14. Se non l'hai staccato tu, prova un'altra porta USB e un altro cavo: un gioco installato qui può bloccarsi.", "attenzione"),
+                Consiglio("Sincronizzazione verticale", "Ora: disattivata. Consigliato: attivata qui e spenta nei giochi.\nInsieme a G-Sync toglie le righe orizzontali anche quando gli FPS oscillano.", "info"),
+                Consiglio("Frequenza fotogrammi massima", "Ora: 138 FPS. Va bene così.\nPoco sotto i 144 Hz dello schermo, così G-Sync lavora sempre. Se lo schermo sfarfalla nelle scene scure, conta che gli FPS restino costanti."),
+                Consiglio("Gestione dell'alimentazione", "Ora: normale. Va bene così.\nLa scheda sale da sola quando serve. «Prestazioni massime» consuma di più anche a riposo."),
+                Consiglio("DLSS nei giochi", "Ora: lo scegli nel gioco. Consigliato: Qualità, poi Bilanciato se gli FPS non bastano.\nÈ la voce che cambia di più gli FPS: si sceglie nel menu grafico di ogni gioco.", "info") });
         }
         public static Lettura Misura()
         {

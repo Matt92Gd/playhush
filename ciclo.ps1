@@ -92,6 +92,8 @@ function Cambia-Voce($voce, $valore) {
     Scrivi-Voce $FileConfig $voce $valore
     Carica-Config
     Scrivi "Impostazione cambiata: $voce"
+    # Chi aveva i core limitati li riprende subito se il limite viene spento o se il programma viene protetto
+    if ($voce -like 'bilanciamento.*' -and (Test-Path -LiteralPath $FileStato)) { if (-not $Cfg.bilanciamento.attivo -or -not $Cfg.bilanciamento.limitaCore) { Rimetti-Core } else { Rimetti-Core { (Protetto $_.nome) -or (Protetto $_.capo) } } }
     # Un programma appena protetto torna subito come prima, senza aspettare la fine della partita
     if ($voce -eq 'bilanciamento.proteggi' -and (Test-Path -LiteralPath $FileStato)) { $ids = @((Leggi-Stato).priorita | Where-Object { Protetto $_.nome } | ForEach-Object { $_.id }); if ($ids) { Rimetti-Priorita $ids } }
     Pubblica-Config
