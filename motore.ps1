@@ -1,7 +1,7 @@
-﻿# Modalità Gioco AI: funzioni. Questo file non fa niente da solo: lo caricano modalita-gioco.ps1 e prove.ps1.
+﻿# Modalità Gioco: funzioni. Questo file non fa niente da solo: lo caricano il programma (con ciclo.ps1) e prove.ps1.
 # Regola fissa: il processo del gioco non viene MAI aperto né modificato. ID, nome, percorso e tempi si leggono da Windows (WMI).
 
-$Versione = '4.0.0'
+$Versione = '5.0.0'
 
 # ---------- Configurazione ----------
 
@@ -23,10 +23,13 @@ function Config-Base {
         contenitoriDocker  = @()          # contenitori da fermare e poi riaccendere
         memoriaVideo       = @{ impara = $true; margineGB = 1; giochi = @{} }      # giochi: nome programma -> GB che gli servono
         rallentaSempre     = @('ollama', 'com.docker.backend')
+        sfondo             = @{ attivo = $true }      # durante il gioco tutti i programmi in background passano dopo il gioco
+        chiudiProgrammi    = @()          # programmi da chiudere mentre giochi e riaprire dopo
+        pianoEnergia       = ''           # vuoto = non toccarlo | GUID del piano da usare mentre giochi
         alleggerisciRam    = @()          # programmi di cui spostare su disco la RAM ferma (restano aperti)
         alleggerisciComandi = @()         # come sopra, ma riconosciuti dalla riga di comando
         bilanciamento      = @{ attivo = $true; cpuTotaleMinima = 50; coreMinimi = 0.5; letture = 2; proteggi = @() }
-        potenza            = @{ controlla = $true; minimoWatt = 0; attivitaAfterburner = '' }   # 0 = 95% del valore di fabbrica
+        potenza            = @{ controlla = $true; minimoWatt = 0; attivitaAfterburner = ''; profiloAfterburner = 0 }   # 0 = 95% del valore di fabbrica
         fotogrammi         = @{ presentMon = ''; durataSecondi = 60; ogniSecondi = 300 }
     }
 }
@@ -57,24 +60,49 @@ function Leggi-Config($file) {
     if (Test-Path -LiteralPath $file) { Unisci-Config $c (Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json) }
     if ($c.modo -notin 'attiva', 'osserva', 'alterna') { throw "config.json: 'modo' deve essere attiva, osserva o alterna" }
     if ($c.comfyui.azione -notin 'libera', 'chiudi', 'niente') { throw "config.json: 'comfyui.azione' deve essere libera, chiudi o niente" }
+    if ($c.pianoEnergia -and $c.pianoEnergia -notmatch '^[0-9a-fA-F-]{36}$') { throw "config.json: 'pianoEnergia' deve essere il codice di un piano (powercfg /list)" }
     if ($c.intervalloSecondi -lt 1) { throw "config.json: 'intervalloSecondi' deve essere almeno 1" }
     return $c
 }
 
-# Cambia solo la voce "modo", senza toccare il resto del file
-function Scrivi-Modo($file, $modo) {
-    $t = [IO.File]::ReadAllText($file)
-    $n = if ($t -match '"modo"\s*:') { $t -replace '("modo"\s*:\s*)"[^"]*"', "`$1`"$modo`"" } else { ([regex]'\{').Replace($t, "{`r`n  `"modo`": `"$modo`",", 1) }
-    [IO.File]::WriteAllText($file, $n, (New-Object Text.UTF8Encoding $false))
+# Cambia una sola voce (per esempio 'bilanciamento.attivo') e controlla il risultato prima di salvarlo
+function Scrivi-Voce($file, $voce, $valore) {
+    $j = if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json } else { [pscustomobject]@{} }
+    $o = $j; $parti = $voce.Split('.')
+    foreach ($p in $parti | Select-Object -SkipLast 1) {
+        if (-not $o.PSObject.Properties[$p]) { $o | Add-Member -NotePropertyName $p -NotePropertyValue ([pscustomobject]@{}) }
+        $o = $o.$p
+    }
+    $o | Add-Member -NotePropertyName $parti[-1] -NotePropertyValue $valore -Force
+    # PowerShell 5.1 scrive & ' < > come \u0026...: si rimettono leggibili, senza toccare le barre doppie dei percorsi
+    $testo = [regex]::Replace(($j | ConvertTo-Json -Depth 6), '(?<!\\)((?:\\\\)*)\\u00(26|27|3c|3e)', { param($m) $m.Groups[1].Value + [char][Convert]::ToInt32($m.Groups[2].Value, 16) })
+    [IO.File]::WriteAllText("$file.nuovo", $testo, (New-Object Text.UTF8Encoding $false))
+    try { [void](Leggi-Config "$file.nuovo"); Move-Item -LiteralPath "$file.nuovo" $file -Force } finally { Remove-Item -LiteralPath "$file.nuovo" -ErrorAction SilentlyContinue }
 }
 
 # ---------- Registro e avvisi ----------
 
+function Pubblica { }   # il programma la sostituisce con quella che aggiorna la finestra
+
+# Avvia un comando senza mai aprire una finestra nera sopra il gioco. $Codice = codice di uscita (-1 se non è partito)
+function Comando($file, $argomenti, $secondi = 30) {
+    $script:Codice = -1
+    $i = New-Object Diagnostics.ProcessStartInfo $file, $argomenti
+    $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $i.RedirectStandardOutput = $true; $i.RedirectStandardError = $true
+    $i.StandardOutputEncoding = [Text.Encoding]::GetEncoding([cultureinfo]::CurrentCulture.TextInfo.OEMCodePage)
+    try { $p = [Diagnostics.Process]::Start($i) } catch { return }
+    $testo = $p.StandardOutput.ReadToEndAsync(); $null = $p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit($secondi * 1000)) { try { $p.Kill() } catch { }; return }
+    $script:Codice = $p.ExitCode
+    $testo.Result -split "`r?`n" | Where-Object { $_ }
+}
+
 function Scrivi($msg) { Add-Content -LiteralPath $FileLog -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $msg" -Encoding UTF8 }
 
-function Notifica($testo, $tipo = 'Info') {
-    if ($script:Icona) { try { $script:Icona.ShowBalloonTip(8000, 'Modalità Gioco AI', $testo, $tipo) } catch { Scrivi "  notifica non riuscita: $($_.Exception.Message)" } }
-}
+function Notifica($testo, $tipo = 'Info') { if ($Ponte) { $Ponte.Notifica($testo, $tipo) } }
+# Riassunto di cosa è stato fatto, mostrato nella finestra
+$script:Fatto = @{}
+function Segna($voce, $testo, $esito = 'ok') { $script:Fatto[$voce] = @{ Testo = $testo; Esito = $esito } }
 function Avvisa($testo) { Scrivi "  AVVISO: $testo"; Notifica $testo 'Warning' }
 
 # ---------- Riconoscere il gioco ----------
@@ -100,6 +128,12 @@ function Percorso-Gioco($percorso) {
     return $false
 }
 
+# Nome leggibile: la cartella del gioco, se si riconosce, altrimenti il nome del programma
+function Titolo-Gioco($percorso, $nome) {
+    if ($percorso -match '\\steamapps\\common\\([^\\]+)\\' -or $percorso -match '\\XboxGames\\([^\\]+)\\' -or $percorso -match '\\Epic Games\\([^\\]+)\\') { return $Matches[1].Trim() }
+    return $nome
+}
+
 # Uso 3D della scheda video per programma: @{ pid = percento }
 function Uso-3D {
     $uso = @{}
@@ -120,18 +154,18 @@ function Cerca-Gioco($uso) {
         $nome = $p.Name -replace '\.exe$', ''
         if ($EscludiBase -contains $nome -or $Cfg.escludi -contains $nome) { continue }
         $noto = Percorso-Gioco $p.ExecutablePath
-        if ($noto -or $uso[$id] -ge $Cfg.sogliaSconosciuti) { return [pscustomobject]@{ Id = [int]$id; Nome = $nome; Noto = $noto; Uso = [math]::Round($uso[$id]) } }
+        if ($noto -or $uso[$id] -ge $Cfg.sogliaSconosciuti) { return [pscustomobject]@{ Id = [int]$id; Nome = $nome; Noto = $noto; Percorso = $p.ExecutablePath; Uso = [math]::Round($uso[$id]) } }
     }
 }
 
 # ---------- Stato della scheda video ----------
 
 function Stato-Scheda {
-    if (-not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { return $null }
-    $r = nvidia-smi --query-gpu=power.draw,power.limit,power.default_limit,temperature.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>$null
-    if ($LASTEXITCODE -ne 0 -or -not $r) { return $null }
-    try { $v = @("$(@($r)[0])".Split(',') | ForEach-Object { [double]::Parse($_.Trim(), [cultureinfo]::InvariantCulture) }) } catch { return $null }
-    [pscustomobject]@{ Watt = $v[0]; Limite = $v[1]; LimiteFabbrica = $v[2]; Gradi = $v[3]; UsataGB = [math]::Round($v[4] / 1024, 2); TotaleGB = [math]::Round($v[5] / 1024, 2) }
+    $r = Comando 'nvidia-smi' '--query-gpu=power.draw,power.limit,power.default_limit,temperature.gpu,memory.used,memory.total,utilization.gpu,name --format=csv,noheader,nounits'
+    if ($Codice -ne 0 -or -not $r) { return $null }
+    $c = "$(@($r)[0])".Split(',')
+    try { $v = @($c[0..6] | ForEach-Object { [double]::Parse($_.Trim(), [cultureinfo]::InvariantCulture) }) } catch { return $null }
+    [pscustomobject]@{ Watt = $v[0]; Limite = $v[1]; LimiteFabbrica = $v[2]; Gradi = $v[3]; UsataGB = [math]::Round($v[4] / 1024, 2); TotaleGB = [math]::Round($v[5] / 1024, 2); Uso = $v[6]; Nome = $c[7].Trim() }
 }
 
 function Memoria-Video-Gioco($id) {
@@ -141,24 +175,107 @@ function Memoria-Video-Gioco($id) {
 
 function Watt-Minimi($s) { if ($Cfg.potenza.minimoWatt -gt 0) { $Cfg.potenza.minimoWatt } else { [math]::Round($s.LimiteFabbrica * 0.95) } }
 
-# Un limite di potenza sceso per sbaglio può togliere metà delle prestazioni senza nessun errore
+# ---------- MSI Afterburner ----------
+
+function Sezione-Ini($testo, $nome) {
+    $h = @{}; $dentro = $false
+    foreach ($r in $testo -split "`r?`n") {
+        if ($r -match '^\[(.+)\]$') { $dentro = $Matches[1] -eq $nome; continue }
+        if ($dentro -and $r -match '^([^=]+)=(.*)$') { $h[$Matches[1]] = $Matches[2] }
+    }
+    return $h
+}
+
+# La curva salvata: per ogni punto tensione (mV), frequenza di base (MHz) e scostamento (MHz)
+function Scostamenti-Curva($hex) {
+    if (-not $hex -or $hex.Length -lt 48) { return @() }
+    $b = New-Object byte[] ($hex.Length / 2); for ($i = 0; $i -lt $b.Length; $i++) { $b[$i] = [Convert]::ToByte($hex.Substring($i * 2, 2), 16) }
+    $n = [BitConverter]::ToInt32($b, 4)
+    for ($i = 0; $i -lt $n -and 24 + $i * 12 -le $b.Length; $i++) { [double][math]::Round([BitConverter]::ToSingle($b, 20 + $i * 12)) }
+}
+
+# Quello che Afterburner sta applicando adesso (sola lettura della sua memoria condivisa)
+function Leggi-Afterburner {
+    try { $m = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('MACMSharedMemory', 'Read') } catch { return $null }
+    try {
+        $v = $m.CreateViewAccessor(0, 0, 'Read')
+        if ($v.ReadUInt32(0) -ne 0x4D41434D) { return $null }
+        $testa = $v.ReadUInt32(8); $gpu = $v.ReadUInt32(12); $passo = $v.ReadUInt32(16)
+        for ($g = 0; $g -lt $gpu; $g++) {
+            $o = $testa + $g * $passo
+            if ($v.ReadInt32($o + 46 * 4) -eq 0) { continue }   # scheda senza controllo di potenza (per esempio quella integrata)
+            $curva = @(); $n = if ($passo -ge 300) { $v.ReadInt32($o + 71 * 4) } else { 0 }
+            if ($n -gt 0 -and $n -le 512) { $curva = @(for ($i = 0; $i -lt $n; $i++) { [double][math]::Round($v.ReadInt32($o + 72 * 4 + $i * 12 + 8) / 1000) }) }
+            return [pscustomobject]@{ Potenza = $v.ReadInt32($o + 43 * 4); Core = $v.ReadInt32($o + 47 * 4) / 1000; Memoria = $v.ReadInt32($o + 51 * 4) / 1000; Curva = $curva }
+        }
+    } finally { $m.Dispose() }
+}
+
+# Elenco delle differenze tra profilo e valori applicati. Vuoto = profilo attivo.
+function Differenze-Profilo($profilo, $vivo) {
+    if ($profilo.PowerLimit -and [int]$profilo.PowerLimit -ne $vivo.Potenza) { "potenza $($vivo.Potenza)% invece di $($profilo.PowerLimit)%" }
+    if ($profilo.MemClkBoost -and [math]::Abs($profilo.MemClkBoost / 1000 - $vivo.Memoria) -gt 1) { "memoria $($vivo.Memoria) invece di $($profilo.MemClkBoost / 1000) MHz" }
+    $c = @(Scostamenti-Curva $profilo.VFCurve)
+    if ($c.Count) {
+        # I punti alti si spostano di un gradino (15 MHz) con la temperatura: si tollerano
+        $fuori = if ($c.Count -ne $vivo.Curva.Count) { $c.Count } else { @(0..($c.Count - 1) | Where-Object { [math]::Abs($c[$_] - $vivo.Curva[$_]) -gt 31 }).Count }
+        if ($fuori -gt $c.Count * 0.05) { "curva diversa in $fuori punti su $($c.Count)" }
+    } elseif ($profilo.CoreClkBoost -and [math]::Abs($profilo.CoreClkBoost / 1000 - $vivo.Core) -gt 1) { "core $($vivo.Core) invece di $($profilo.CoreClkBoost / 1000) MHz" }
+}
+
+function Cartella-Afterburner {
+    $att = $Cfg.potenza.attivitaAfterburner
+    if ($att) { try { $f = (Get-ScheduledTask -TaskName $att -ErrorAction Stop).Actions[0].Execute; if ($f) { return Split-Path $f.Trim('"') } } catch { } }
+    foreach ($d in "${env:ProgramFiles(x86)}\MSI Afterburner", "$env:ProgramFiles\MSI Afterburner") { if (Test-Path -LiteralPath $d) { return $d } }
+}
+
+# Attivo = $true / $false, oppure $null se non si può sapere
+function Stato-Profilo {
+    $n = [int]$Cfg.potenza.profiloAfterburner
+    $r = @{ Numero = $n; Attivo = $null; Avvio = $false; Testo = '' }
+    if (-not $n) { $r.Testo = 'Nessun profilo scelto'; return $r }
+    $vivo = Leggi-Afterburner
+    if (-not $vivo) { $r.Attivo = $false; $r.Testo = 'MSI Afterburner è chiuso'; return $r }
+    $dir = Cartella-Afterburner
+    $id = "$(@(Comando 'nvidia-smi' '--query-gpu=pci.device_id --format=csv,noheader')[0])".Trim()   # 0x278310DE
+    $filtro = if ($id -match '^0x(\w{4})(\w{4})$') { "VEN_$($Matches[2])&DEV_$($Matches[1])*.cfg" } else { 'VEN_*.cfg' }
+    foreach ($f in $(if ($dir) { Get-ChildItem -LiteralPath "$dir\Profiles" -Filter $filtro -ErrorAction SilentlyContinue | Where-Object Extension -eq '.cfg' })) {
+        $testo = [IO.File]::ReadAllText($f.FullName); $p = Sezione-Ini $testo "Profile$n"
+        if (-not $p.PowerLimit) { continue }
+        $avvio = Sezione-Ini $testo 'Startup'
+        $r.Avvio = -not @('PowerLimit', 'CoreClkBoost', 'MemClkBoost', 'VFCurve' | Where-Object { "$($p[$_])" -ne "$($avvio[$_])" }).Count
+        $diff = @(Differenze-Profilo $p $vivo)
+        $r.Attivo = -not $diff.Count; $r.Testo = if ($diff.Count) { "Profilo $n non attivo: $($diff -join ', ')" } else { "Profilo $n attivo e verificato" }
+        return $r
+    }
+    $r.Testo = "Il profilo $n non esiste per questa scheda"
+    return $r
+}
+
+# Un profilo perso o un limite di potenza sceso per sbaglio tolgono prestazioni senza nessun errore.
+# Riavviare l'attività pianificata di Afterburner riapplica le impostazioni di avvio senza chiedere permessi.
 function Controlla-Potenza {
     if (-not $Cfg.potenza.controlla) { return }
-    $s = Stato-Scheda
-    if (-not $s) { return }
-    $minimo = Watt-Minimi $s
-    if ($s.Limite -ge $minimo) { Scrivi "  Potenza: limite a $($s.Limite) W, giusto"; return }
-    Scrivi "  Potenza: limite a $($s.Limite) W, sotto il minimo di $minimo W"
-    $att = $Cfg.potenza.attivitaAfterburner
-    if ($att) {
-        try {
-            Stop-ScheduledTask -TaskName $att -ErrorAction Stop; Start-Sleep -Seconds 2
-            Start-ScheduledTask -TaskName $att -ErrorAction Stop; Start-Sleep -Seconds 8
-            $s = Stato-Scheda
-            if ($s -and $s.Limite -ge $minimo) { Scrivi "  Potenza: rimessa a $($s.Limite) W"; return }
-        } catch { Scrivi "  Afterburner non riavviato: $($_.Exception.Message)" }
+    $s = Stato-Scheda; $p = Stato-Profilo
+    $minimo = if ($s) { Watt-Minimi $s } else { 0 }
+    $watt = if ($s) { ", limite $($s.Limite) W" }
+    $bene = (-not $s -or $s.Limite -ge $minimo) -and $p.Attivo -ne $false
+    if (-not $bene) {
+        Scrivi "  Scheda video: $($p.Testo)$watt (minimo $minimo W)"
+        $att = $Cfg.potenza.attivitaAfterburner
+        if ($att -and ($p.Avvio -or -not $p.Numero -or $p.Testo -like '*chiuso*')) {
+            try {
+                Stop-ScheduledTask -TaskName $att -ErrorAction Stop; Start-Sleep -Seconds 2
+                Start-ScheduledTask -TaskName $att -ErrorAction Stop; Start-Sleep -Seconds 8
+                $s = Stato-Scheda; $p = Stato-Profilo; $watt = if ($s) { ", limite $($s.Limite) W" }
+                $bene = (-not $s -or $s.Limite -ge $minimo) -and $p.Attivo -ne $false
+                if ($bene) { Scrivi '  Afterburner riavviato: impostazioni riapplicate' }
+            } catch { Scrivi "  Afterburner non riavviato: $($_.Exception.Message)" }
+        }
     }
-    Avvisa "La scheda video è limitata a $($s.Limite) W su $($s.LimiteFabbrica). Controlla il profilo in MSI Afterburner."
+    $testo = "$(if ($p.Numero) { $p.Testo } else { 'Potenza controllata' })$watt"
+    if ($bene) { Scrivi "  Scheda video: $testo"; Segna 'potenza' $testo }
+    else { Segna 'potenza' $testo 'attenzione'; Avvisa "Scheda video: $testo. Applica il profilo giusto in MSI Afterburner." }
 }
 
 # ---------- Memoria video occupata dall'AI ----------
@@ -210,7 +327,7 @@ function Svuota-Ollama($g) {
     foreach ($m in $via) {
         try {
             Invoke-RestMethod "$url/api/generate" -Method Post -Body (@{ model = $m.Nome; keep_alive = 0 } | ConvertTo-Json) -ContentType 'application/json' -TimeoutSec 15 | Out-Null
-            Scrivi "  Ollama: tolto $($m.Nome) ($($m.GB) GB di memoria video)"
+            Scrivi "  Ollama: tolto $($m.Nome) ($($m.GB) GB di memoria video)"; $g.LiberatiGB += $m.GB; Segna 'video' "Liberati $([math]::Round($g.LiberatiGB, 1)) GB di memoria video dai modelli AI"
         } catch { Scrivi "  Ollama: $($m.Nome) non tolto: $($_.Exception.Message)" }
     }
     if ($via.Count -lt $modelli.Count) {
@@ -230,12 +347,12 @@ function Svuota-ComfyUI {
         if ($Cfg.comfyui.azione -eq 'chiudi') {
             # Si chiude solo se è davvero ComfyUI: il percorso deve corrispondere a quello scritto nella configurazione
             $p = Get-Process -Id $ascolta.OwningProcess -ErrorAction Stop
-            if ($Cfg.comfyui.percorso -and $p.Path -like $Cfg.comfyui.percorso) { Stop-Process -Id $p.Id -Force -ErrorAction Stop; Scrivi '  ComfyUI: chiuso' }
+            if ($Cfg.comfyui.percorso -and $p.Path -like $Cfg.comfyui.percorso) { Stop-Process -Id $p.Id -Force -ErrorAction Stop; Scrivi '  ComfyUI: chiuso'; if (-not $Fatto.video) { Segna 'video' 'ComfyUI chiuso' } }
             elseif (-not $script:ComfyLiberato) { Scrivi '  ComfyUI: NON chiuso, il percorso non corrisponde a comfyui.percorso'; $script:ComfyLiberato = $true }
         } elseif (-not $script:ComfyLiberato) {
             Invoke-RestMethod "http://127.0.0.1:$porta/free" -Method Post -Body '{"unload_models":true,"free_memory":true}' -ContentType 'application/json' -TimeoutSec 10 | Out-Null
             $script:ComfyLiberato = $true
-            Scrivi '  ComfyUI: memoria video liberata'
+            Scrivi '  ComfyUI: memoria video liberata'; if (-not $Fatto.video) { Segna 'video' 'Memoria video liberata da ComfyUI' }
         }
     } catch { Scrivi "  ComfyUI: $($_.Exception.Message)" }
 }
@@ -243,40 +360,69 @@ function Svuota-ComfyUI {
 # ---------- Stato su disco: serve a rimettere tutto a posto anche dopo un riavvio ----------
 
 function Leggi-Stato {
-    $s = @{ contenitori = @(); priorita = @() }
+    $s = @{ contenitori = @(); priorita = @(); programmi = @(); piano = '' }
     if (Test-Path -LiteralPath $FileStato) {
-        try { $j = Get-Content -LiteralPath $FileStato -Raw -Encoding UTF8 | ConvertFrom-Json; $s.contenitori = @($j.contenitori | Where-Object { $_ }); $s.priorita = @($j.priorita | Where-Object { $_ }) }
+        try { $j = Get-Content -LiteralPath $FileStato -Raw -Encoding UTF8 | ConvertFrom-Json; $s.contenitori = @($j.contenitori | Where-Object { $_ }); $s.priorita = @($j.priorita | Where-Object { $_ }); $s.programmi = @($j.programmi | Where-Object { $_ }); $s.piano = "$($j.piano)" }
         catch { Scrivi '  in-gioco.flag illeggibile: ripristino solo le priorità conosciute' }
     }
     return $s
 }
-function Salva-Stato($s) { @{ contenitori = @($s.contenitori); priorita = @($s.priorita) } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $FileStato -Encoding UTF8 }
+function Salva-Stato($s) { @{ contenitori = @($s.contenitori); priorita = @($s.priorita); programmi = @($s.programmi); piano = "$($s.piano)" } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $FileStato -Encoding UTF8 }
 
 # Il ricordo si scrive PRIMA di fermare: se il PC si spegne in quel momento, al riavvio si sa cosa riaccendere
 function Ferma-Contenitori {
     foreach ($c in $Cfg.contenitoriDocker) {
-        if ("$(docker inspect -f '{{.State.Running}}' $c 2>$null)" -ne 'true') { continue }
+        if ($c -notmatch '^[\w.-]+$' -or "$(Comando 'docker' "inspect -f {{.State.Running}} $c")" -ne 'true') { continue }
         $s = Leggi-Stato
         if ($s.contenitori -notcontains $c) { $s.contenitori += $c; Salva-Stato $s }
-        docker stop $c 2>$null | Out-Null
-        Scrivi $(if ($LASTEXITCODE -eq 0) { "  Docker: fermato $c" } else { "  Docker: $c NON fermato" })
+        $null = Comando 'docker' "stop $c" 60
+        if ($Codice -eq 0) { Scrivi "  Docker: fermato $c"; Segna 'docker' "Fermati: $($s.contenitori -join ', ')" } else { Scrivi "  Docker: $c NON fermato" }
     }
 }
 
 # ---------- Priorità ----------
 
-function Cambia-Priorita($id, $nome, $classe) {
-    try {
-        $p = Get-Process -Id $id -ErrorAction Stop
-        if ($p.ProcessName -ne $nome) { return $false }
-        $prima = "$($p.PriorityClass)"
-        if (-not $prima -or $prima -in 'Idle', $classe) { return $false }
-        $avvio = "$($p.StartTime.Ticks)"
-        $s = Leggi-Stato
-        if (-not ($s.priorita | Where-Object { $_.id -eq $id -and $_.avvio -eq $avvio })) { $s.priorita += [pscustomobject]@{ id = $id; nome = $nome; avvio = $avvio; prima = $prima }; Salva-Stato $s }
-        $p.PriorityClass = $classe
-        return $true
-    } catch { return $false }   # programmi di sistema o avviati da amministratore: si lasciano stare
+# Abbassa la priorità di più programmi con una sola scrittura su disco, fatta prima di toccarli. Restituisce gli ID cambiati.
+function Abbassa-Priorita($elenco, $classe) {
+    $vivi = @{}; foreach ($p in Get-Process) { $vivi[$p.Id] = $p }
+    $s = Leggi-Stato; $gia = @{}; foreach ($r in $s.priorita) { $gia["$($r.id)|$($r.avvio)"] = $true }
+    $fare = @(); $nuove = @()
+    foreach ($e in $elenco) {
+        try {
+            $p = $vivi[[int]$e.Id]
+            if (-not $p -or $p.ProcessName -ne $e.Nome) { continue }
+            $prima = "$($p.PriorityClass)"
+            if ($prima -notin 'Normal', 'BelowNormal' -or $prima -eq $classe) { continue }   # chi ha una priorità speciale ce l'ha per un motivo
+            $avvio = "$($p.StartTime.Ticks)"
+            if (-not $gia["$($p.Id)|$avvio"]) { $nuove += [pscustomobject]@{ id = $p.Id; nome = $p.ProcessName; avvio = $avvio; prima = $prima; da = "$((Get-Date).Ticks)" } }
+            $fare += $p
+        } catch { }   # programmi di sistema o avviati da amministratore: si lasciano stare
+    }
+    if (-not $fare.Count) { return }
+    if ($nuove.Count) { $s.priorita = @($s.priorita) + $nuove; Salva-Stato $s }
+    foreach ($p in $fare) { try { $p.PriorityClass = $classe; $p.Id } catch { } }
+}
+function Cambia-Priorita($id, $nome, $classe) { return @(Abbassa-Priorita @([pscustomobject]@{ Id = $id; Nome = $nome }) $classe).Count -eq 1 }
+
+# I programmi nati da uno rallentato nascono rallentati: si aggiungono al ricordo, così alla fine tornano normali anche loro
+function Adotta-Figli($foto, $idGioco = -5) {
+    $s = Leggi-Stato; if (-not $s.priorita.Count) { return }
+    $noti = @{}; foreach ($r in $s.priorita) { $noti[[int]$r.id] = $r }
+    $candidati = @(Scegli-Sfondo $foto $idGioco ([Diagnostics.Process]::GetCurrentProcess().SessionId) $true); $n = 0
+    do {
+        $altri = $false
+        foreach ($c in $candidati) {
+            $padre = $noti[$c.Padre]
+            if (-not $padre -or -not $padre.da -or $noti[$c.Id] -or $padre.nome -eq $c.Nome) { continue }   # stesso nome = lo ha deciso il programma stesso
+            try {
+                $p = Get-Process -Id $c.Id -ErrorAction Stop; $avvio = $p.StartTime.Ticks
+                if ("$($p.PriorityClass)" -notin 'BelowNormal', 'Idle' -or $avvio -lt [long]$padre.da) { continue }
+                $noti[$c.Id] = [pscustomobject]@{ id = $c.Id; nome = $c.Nome; avvio = "$avvio"; prima = $padre.prima; da = "$avvio" }
+                $s.priorita = @($s.priorita) + $noti[$c.Id]; $altri = $true; $n++
+            } catch { }
+        }
+    } while ($altri)
+    if ($n) { Salva-Stato $s }
 }
 
 function Rimetti-Priorita($soloIds = $null) {
@@ -291,8 +437,8 @@ function Rimetti-Priorita($soloIds = $null) {
 # Fotografia dei processi letta da WMI: nessun processo viene aperto
 function Foto-Processi {
     $f = @{}
-    foreach ($p in Get-CimInstance -Query 'SELECT ProcessId,ParentProcessId,Name,ExecutablePath,KernelModeTime,UserModeTime FROM Win32_Process') {
-        $f[[int]$p.ProcessId] = [pscustomobject]@{ Id = [int]$p.ProcessId; Padre = [int]$p.ParentProcessId; Nome = $p.Name -replace '\.exe$', ''; Percorso = $p.ExecutablePath; Secondi = ($p.KernelModeTime + $p.UserModeTime) / 1e7 }
+    foreach ($p in Get-CimInstance -Query 'SELECT ProcessId,ParentProcessId,SessionId,Name,ExecutablePath,KernelModeTime,UserModeTime FROM Win32_Process') {
+        $f[[int]$p.ProcessId] = [pscustomobject]@{ Id = [int]$p.ProcessId; Padre = [int]$p.ParentProcessId; Sessione = [int]$p.SessionId; Nome = $p.Name -replace '\.exe$', ''; Percorso = $p.ExecutablePath; Secondi = ($p.KernelModeTime + $p.UserModeTime) / 1e7 }
     }
     return $f
 }
@@ -300,7 +446,12 @@ function Foto-Processi {
 # Non si toccano mai: audio, sistema, voce, registrazione, overlay e anti-cheat
 $ProteggiBase = 'System', 'System Idle Process', 'Registry', 'Memory Compression', 'audiodg', 'dwm', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'svchost', 'explorer', 'fontdrvhost',
     'discord', 'obs64', 'obs32', 'steam', 'teamspeak3', 'ts3client_win64', 'rtss', 'rtsshooksloader64', 'encoderserver', 'encoderserver64', 'msiafterburner', 'nvcontainer', 'nvidia share', 'nvidia overlay', 'presentmon*',
-    'easyanticheat*', 'beservice*', 'battleye*', 'vgc', 'vgtray', 'faceit*', 'gameguard*', 'xigncode*', 'sunshine', 'apollo', 'vrserver', 'vrcompositor'
+    'easyanticheat*', 'beservice*', 'battleye*', 'vgc', 'vgtray', 'faceit*', 'gameguard*', 'xigncode*', 'sunshine', 'apollo', 'vrserver', 'vrcompositor',
+    'modalitagioco*', 'spotify', 'taskmgr', 'voicemeeter*', 'steelseries*', 'lghub*', 'razer*', 'icue*', 'ds4windows', 'dsx', 'rewasd*', 'joytokey', 'gamebar*', 'gamingservices*', 'xboxpcapp*', 'losslessscaling', 'gameinput*', '*audio*', 'nordvpn*', '*vpn*', 'wireguard', 'tailscale*',
+    # chi può avviare un gioco: un programma nato da uno rallentato eredita la sua priorità, e il gioco partirebbe in fondo alla fila
+    '*launcher*', 'galaxyclient*', 'playnite*', 'eadesktop', 'eabackgroundservice', 'upc', 'ubisoftconnect', 'battle.net', 'heroic', 'streamdeck*', 'powertoys*', 'microsoft.cmdpal*', 'cmd', 'powershell', 'pwsh', 'windowsterminal'
+
+function Protetto($nome) { foreach ($n in $ProteggiBase + $Cfg.bilanciamento.proteggi) { if ($nome -like $n) { return $true } }; return $false }
 
 # Chi disturba: solo se il processore è davvero carico, e solo chi ne usa tanto. Il gioco e la sua famiglia sono esclusi.
 # Il consumo si somma per programma: col processore conteso ogni singolo processo ne ottiene poco e da solo sembrerebbe innocuo.
@@ -327,6 +478,7 @@ function Scegli-Disturbatori($prima, $dopo, $secondi, $nCore, $g, $cfgB) {
 
 function Bilancia($g) {
     if (-not $Cfg.bilanciamento.attivo) { return }
+    $classe = if ($Cfg.sfondo.attivo) { 'Idle' } else { 'BelowNormal' }   # se lo sfondo è già un gradino sotto, chi esagera scende all'ultimo
     $ora = Get-Date; $dopo = Foto-Processi
     if ($g.Foto) {
         $dist = @(Scegli-Disturbatori $g.Foto $dopo ([math]::Max(0.5, ($ora - $g.FotoOra).TotalSeconds)) ([Environment]::ProcessorCount) $g $Cfg.bilanciamento)
@@ -334,7 +486,7 @@ function Bilancia($g) {
         foreach ($d in $dist) {
             $g.Conta[$d.Nome] = 1 + $g.Conta[$d.Nome]
             if ($g.Conta[$d.Nome] -lt $Cfg.bilanciamento.letture) { continue }
-            $nuovi = @($d.Ids | Where-Object { Cambia-Priorita $_ $d.Nome 'BelowNormal' })
+            $nuovi = @($d.Ids | Where-Object { Cambia-Priorita $_ $d.Nome $classe })
             if (-not $nuovi) { continue }
             if (-not $g.Frenati.ContainsKey($d.Nome)) { $g.Frenati[$d.Nome] = @{ Calma = 0; Ids = @() }; Scrivi "  Bilanciamento: $($d.Nome) usava $($d.Core) core, ora cede il passo al gioco" }
             $g.Frenati[$d.Nome].Ids += $nuovi
@@ -347,6 +499,7 @@ function Bilancia($g) {
             if ($g.Frenati[$n].Calma -ge 3) { Rimetti-Priorita $g.Frenati[$n].Ids; $g.Frenati.Remove($n); Scrivi "  Bilanciamento: $n si è calmato, torna come prima" }
         }
     }
+    Segna 'processore' $(if ($g.Frenati.Count) { "Frenati adesso: $(@($g.Frenati.Keys) -join ', ')" } else { 'Nessun programma disturba il gioco' })
     $g.Foto = $dopo; $g.FotoOra = $ora
 }
 
@@ -356,6 +509,65 @@ function Rallenta-Fissi {
     foreach ($p in Get-Process -Name $Cfg.rallentaSempre -ErrorAction SilentlyContinue) { if (Cambia-Priorita $p.Id $p.ProcessName 'Idle') { $n++ } }
     if ($n) { Scrivi "  Priorità minima a $n programmi in background" }
 }
+
+# Tutto ciò che non è il gioco passa dopo il gioco: solo programmi dell'utente, mai Windows, audio, voce, periferiche o anti-cheat
+function Scegli-Sfondo($foto, $idGioco, $sessione, $anchePadre = $false) {
+    $g = $foto[$idGioco]; $cartella = if ($g -and $g.Percorso) { (Split-Path $g.Percorso) + '\*' }
+    foreach ($p in $foto.Values) {
+        if (-not $p.Percorso -or $p.Sessione -ne $sessione -or $p.Id -eq $PID -or $p.Id -eq $idGioco -or $p.Padre -eq $idGioco -or ($g -and $g.Padre -eq $p.Id)) { continue }
+        if ($p.Percorso -like "$env:WINDIR\*" -or ($cartella -and $p.Percorso -like $cartella) -or (Percorso-Gioco $p.Percorso) -or (-not $anchePadre -and (Protetto $p.Nome))) { continue }
+        $p
+    }
+}
+function Frena-Sfondo($g) {
+    if (-not $Cfg.sfondo.attivo) { return }
+    $foto = Foto-Processi; Adotta-Figli $foto $g.Id
+    $n = @(Abbassa-Priorita @(Scegli-Sfondo $foto $g.Id ([Diagnostics.Process]::GetCurrentProcess().SessionId)) 'BelowNormal').Count
+    if ($n -and -not $g.Sfondo) { Scrivi "  Priorità al gioco: $n processi in background passano dopo" }
+    $g.Sfondo += $n; Segna 'priorita' "$(@((Leggi-Stato).priorita).Count) processi in background passano dopo il gioco"
+}
+
+# ---------- Programmi da chiudere e riaprire ----------
+
+# Si chiede di chiudersi come con la X: mai forzare, potrebbe esserci un lavoro da salvare
+function Chiudi-Programmi {
+    $chiusi = @()
+    foreach ($nome in $Cfg.chiudiProgrammi) {
+        if (Protetto $nome) { Scrivi "  $nome è protetto: non lo chiudo"; continue }
+        $p = @(Get-Process -Name $nome -ErrorAction SilentlyContinue); if (-not $p) { continue }
+        $file = "$($p[0].Path)"
+        if (-not $file -or $file -like '*\WindowsApps\*') { Scrivi "  $nome non si potrebbe riaprire da solo: lo lascio aperto"; continue }
+        $s = Leggi-Stato
+        if ($s.programmi -notcontains $file) { $s.programmi = @($s.programmi) + $file; Salva-Stato $s }
+        foreach ($x in $p) { try { [void]$x.CloseMainWindow() } catch { } }
+        $fine = (Get-Date).AddSeconds(8); while ((Get-Date) -lt $fine -and (Get-Process -Name $nome -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 250 }
+        if (Get-Process -Name $nome -ErrorAction SilentlyContinue) {
+            Scrivi "  $nome non si è chiuso (forse ha qualcosa da salvare o resta vicino all'orologio): lo lascio aperto"
+            $s = Leggi-Stato; $s.programmi = @($s.programmi | Where-Object { $_ -ne $file }); Salva-Stato $s
+        } else { Scrivi "  Chiuso $nome, si riapre dopo il gioco"; $chiusi += $nome }
+    }
+    if ($chiusi) { Segna 'programmi' "Chiusi: $($chiusi -join ', ')" }
+}
+function Riapri-Programmi {
+    $s = Leggi-Stato
+    foreach ($f in @($s.programmi)) {
+        $nome = [IO.Path]::GetFileNameWithoutExtension($f)
+        if ((Test-Path -LiteralPath $f) -and -not (Get-Process -Name $nome -ErrorAction SilentlyContinue)) { try { Start-Process -FilePath $f -WindowStyle Minimized; Scrivi "  Riaperto $nome" } catch { Scrivi "  $nome non riaperto: $($_.Exception.Message)" } }
+    }
+    $s.programmi = @(); Salva-Stato $s
+}
+
+# ---------- Piano energetico ----------
+
+function Piano-Attivo { if ("$(Comando 'powercfg' '/getactivescheme')" -match '([0-9a-f]{8}-[0-9a-f-]{27})') { $Matches[1] } }
+function Cambia-Piano {
+    if (-not $Cfg.pianoEnergia) { return }
+    $ora = Piano-Attivo; if (-not $ora -or $ora -eq $Cfg.pianoEnergia) { return }
+    $s = Leggi-Stato; if (-not $s.piano) { $s.piano = $ora; Salva-Stato $s }
+    $null = Comando 'powercfg' "/setactive $($Cfg.pianoEnergia)"
+    Scrivi $(if ($Codice -eq 0) { '  Piano energetico cambiato per il gioco' } else { '  Piano energetico NON cambiato: controlla pianoEnergia' })
+}
+function Rimetti-Piano { $s = Leggi-Stato; if ($s.piano) { $null = Comando 'powercfg' "/setactive $($s.piano)"; $s.piano = ''; Salva-Stato $s; Scrivi '  Piano energetico rimesso com''era' } }
 
 # ---------- RAM ----------
 
@@ -376,6 +588,7 @@ function Alleggerisci-Ram {
     foreach ($p in $elenco) { try { if ([ModalitaGioco.Memoria]::EmptyWorkingSet($p.Handle)) { $ok++ } } catch { } }
     Start-Sleep -Seconds 2
     Scrivi "  RAM libera: da $prima a $(Ram-Libera) GB (alleggeriti $ok programmi, nessuno chiuso)"
+    Segna 'ram' "RAM libera da $prima a $(Ram-Libera) GB"
 }
 
 # ---------- Misura dei fotogrammi ----------
@@ -428,7 +641,7 @@ function Misura-Fotogrammi($g) {
         if (-not $g.Pm.HasExited) { return }
         $csv = $g.PmFile
         try {
-            if (Test-Path -LiteralPath $csv) { $f = @(Leggi-Fotogrammi $csv); if ($f.Count) { $g.Ms.AddRange([double[]]$f) } }
+            if (Test-Path -LiteralPath $csv) { $f = @(Leggi-Fotogrammi $csv); if ($f.Count) { $g.Ms.AddRange([double[]]$f); $g.Ultima = Conti-Fotogrammi $f; Pubblica } }
             elseif ($g.Pm.ExitCode -ne 0 -and -not $script:PmMuto) { Scrivi '  PresentMon non ha registrato: serve far parte del gruppo «Performance Log Users» (vedi README)'; $script:PmMuto = $true }
         } catch { Scrivi "  fotogrammi non letti: $($_.Exception.Message)" }
         Remove-Item -LiteralPath $csv -ErrorAction SilentlyContinue
@@ -467,19 +680,19 @@ function Nuova-Partita($t) {
         Id = $t.Id; Nome = $t.Nome; Inizio = Get-Date; Modo = Scegli-Modo $t.Nome; UltimoUso = Get-Date; UltimoControllo = Get-Date
         Watt = New-Object Collections.Generic.List[double]; Limite = New-Object Collections.Generic.List[double]; Gradi = New-Object Collections.Generic.List[double]
         Video = New-Object Collections.Generic.List[double]; Ram = New-Object Collections.Generic.List[double]; Ms = New-Object Collections.Generic.List[double]
-        PiccoGB = 0.0; ModelliRimasti = $false; Foto = $null; FotoOra = $null; Conta = @{}; Frenati = @{}
+        Ultima = $null; Titolo = Titolo-Gioco $t.Percorso $t.Nome; LiberatiGB = 0.0; Sfondo = 0; PiccoGB = 0.0; ModelliRimasti = $false; Foto = $null; FotoOra = $null; Conta = @{}; Frenati = @{}
         Pm = $null; PmFile = ''; PmProssimo = (Get-Date).AddSeconds([math]::Min(60, $Cfg.fotogrammi.ogniSecondi))
     }
 }
 
 function Entra-In-Gioco($g, $descr) {
     Scrivi "GIOCO rilevato: $descr - modo $($g.Modo)"
-    $script:OllamaMuto = $false; $script:ComfyLiberato = $false; $script:PmMuto = $false
+    $script:Fatto = @{}; $script:OllamaMuto = $false; $script:ComfyLiberato = $false; $script:PmMuto = $false
     if ($g.Modo -ne 'attiva') { if (Test-Path -LiteralPath $FileStato) { $null = Ripristina }; return }   # la misura «senza» deve partire dal PC com'è di solito
     if (-not (Test-Path -LiteralPath $FileStato)) { Salva-Stato @{ contenitori = @(); priorita = @() } }
     # Un errore in un passo non deve saltare gli altri
-    foreach ($passo in { Bilancia $g }, { Svuota-Ollama $g }, { Svuota-ComfyUI }, { Ferma-Contenitori }, { Rallenta-Fissi }, { Alleggerisci-Ram }, { Controlla-Potenza }) {
-        try { & $passo } catch { Scrivi "  errore in «$("$passo".Trim())»: $($_.Exception.Message)" }
+    foreach ($passo in { Bilancia $g }, { Svuota-Ollama $g }, { Svuota-ComfyUI }, { Chiudi-Programmi }, { Ferma-Contenitori }, { Rallenta-Fissi }, { Frena-Sfondo $g }, { Cambia-Piano }, { Alleggerisci-Ram }, { Controlla-Potenza }) {
+        try { & $passo; Pubblica } catch { Scrivi "  errore in «$("$passo".Trim())»: $($_.Exception.Message)" }
     }
 }
 
@@ -490,16 +703,17 @@ function Controllo-Minuto($g, $uso) {
     $g.PiccoGB = [math]::Max($g.PiccoGB, (Memoria-Video-Gioco $g.Id))
     $g.Ram.Add((Ram-Libera))
     if ($uso[$g.Id] -ge 10) { $g.UltimoUso = Get-Date }
-    if ($g.Modo -eq 'attiva') { Svuota-Ollama $g; Svuota-ComfyUI; Ferma-Contenitori }
+    if ($g.Modo -eq 'attiva') { Svuota-Ollama $g; Svuota-ComfyUI; Ferma-Contenitori; Frena-Sfondo $g }
 }
 
 # $true solo quando è davvero tutto a posto; altrimenti si riprova al giro dopo (Docker all'avvio ci mette un po')
 function Ripristina {
-    Rimetti-Priorita
+    try { Adotta-Figli (Foto-Processi) } catch { Scrivi "  programmi figli non controllati: $($_.Exception.Message)" }
+    Rimetti-Priorita; Rimetti-Piano; Riapri-Programmi
     $s = Leggi-Stato
     foreach ($c in @($s.contenitori)) {
-        docker start $c 2>$null | Out-Null
-        if ($LASTEXITCODE -ne 0) { return $false }
+        $null = Comando 'docker' "start $c" 60
+        if ($Codice -ne 0) { return $false }
         Scrivi "  Docker: riacceso $c"
         $s.contenitori = @($s.contenitori | Where-Object { $_ -ne $c }); Salva-Stato $s
     }
@@ -519,10 +733,67 @@ function Finisci-Partita($g) {
         Inizio = $g.Inizio.ToString('yyyy-MM-dd HH:mm'); Gioco = $g.Nome; Modo = $g.Modo; Minuti = [math]::Round(((Get-Date) - $g.Inizio).TotalMinutes, 1)
         FpsMedi = $c.Fps; Fps1Low = $c.Low1; FotogrammaPeggioreMs = $c.PeggioreMs; ScattiAlMinuto = $c.ScattiAlMinuto; FotogrammiMisurati = $g.Ms.Count
         WattMedi = Media $g.Watt; LimiteWattMinimo = Minimo $g.Limite; GradiMassimi = Massimo $g.Gradi
-        MemoriaVideoMassimaGB = Massimo $g.Video; MemoriaVideoGiocoGB = $g.PiccoGB; RamLiberaMinimaGB = Minimo $g.Ram
+        MemoriaVideoMassimaGB = Massimo $g.Video; MemoriaVideoGiocoGB = $g.PiccoGB; RamLiberaMinimaGB = Minimo $g.Ram; Titolo = $g.Titolo
     }
     Scrivi ('  Rapporto: ' + (($riga.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ', '))
+    # File di una versione precedente, senza la colonna Titolo: si completa una volta sola
+    if ((Test-Path -LiteralPath $FilePartite) -and (Get-Content -LiteralPath $FilePartite -TotalCount 1 -Encoding UTF8) -notlike '*Titolo*') {
+        $v = @(Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8 | Select-Object *, @{ n = 'Titolo'; e = { $_.Gioco } }); $v | Export-Csv -LiteralPath $FilePartite -NoTypeInformation -Delimiter ';' -Encoding UTF8
+    }
     $riga | Export-Csv -LiteralPath $FilePartite -Append -NoTypeInformation -Delimiter ';' -Encoding UTF8
     try { Impara-Memoria $g } catch { Scrivi "  memoria del gioco non salvata: $($_.Exception.Message)" }
-    if ($Cfg.notificaFine -and $c) { Notifica "$($g.Nome): $($riga.Minuti) minuti, $($c.Fps) FPS medi, 1% low $($c.Low1)" }
+    if ($Cfg.notificaFine -and $c) { Notifica "$($g.Titolo): $($riga.Minuti) minuti, $($c.Fps) FPS medi, 1% low $($c.Low1)" }
+}
+
+# ---------- Confronto tra partite ----------
+
+function Numero($t) { $n = 0.0; if ([double]::TryParse(("$t" -replace ',', '.'), 'Float', [cultureinfo]::InvariantCulture, [ref]$n)) { $n } }
+function Mediana($n) { $o = @($n | Sort-Object); if (-not $o.Count) { return $null }; $m = [int][math]::Floor($o.Count / 2); if ($o.Count % 2) { $o[$m] } else { ($o[$m - 1] + $o[$m]) / 2 } }
+
+# Confronto con e senza interventi, gioco per gioco. Prudente apposta: dà un esito solo con almeno 3 partite
+# per parte, e solo se la peggiore di un gruppo batte la migliore dell'altro. In tutti gli altri casi lo dice.
+function Confronta-Partite($partite) {
+    foreach ($g in ($partite | Where-Object { (Numero $_.Minuti) -ge 5 -and $null -ne (Numero $_.Fps1Low) } | Group-Object Gioco)) {
+        $con = @($g.Group | Where-Object Modo -eq 'attiva' | ForEach-Object { Numero $_.Fps1Low })
+        $senza = @($g.Group | Where-Object Modo -eq 'osserva' | ForEach-Object { Numero $_.Fps1Low })
+        $diff = if ($con.Count -and $senza.Count) { [math]::Round(100 * ((Mediana $con) / (Mediana $senza) - 1), 1) }
+        $esito = if ($con.Count -lt 3 -or $senza.Count -lt 3) { "servono 3 partite per parte (ora $($con.Count) con e $($senza.Count) senza)" }
+        elseif (($con | Measure-Object -Minimum).Minimum -gt ($senza | Measure-Object -Maximum).Maximum) { 'meglio in tutte le partite' }
+        elseif (($con | Measure-Object -Maximum).Maximum -lt ($senza | Measure-Object -Minimum).Minimum) { 'peggio in tutte le partite' }
+        else { 'nessuna differenza chiara' }
+        [pscustomobject]@{ Gioco = $g.Name; Titolo = $(if ($g.Group[-1].Titolo) { $g.Group[-1].Titolo } else { $g.Name }); Con = Mediana $con; Senza = Mediana $senza; Differenza = $diff; Esito = $esito }
+    }
+}
+
+# ---------- Controllo del PC: sola lettura ----------
+
+function Controlli-PC {
+    $e = { param($nome, $esito, $testo, $apri = '') [pscustomobject]@{ Nome = $nome; Esito = $esito; Testo = $testo; Apri = $apri } }
+    $s = Stato-Scheda
+    $v = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.CurrentRefreshRate -gt 1 -and $_.MaxRefreshRate -gt 1 } | Sort-Object CurrentHorizontalResolution -Descending | Select-Object -First 1
+    if ($v) {
+        if ($v.CurrentRefreshRate -lt $v.MaxRefreshRate - 2) { & $e 'Frequenza dello schermo' 'attenzione' "È a $($v.CurrentRefreshRate) Hz ma può arrivare a $($v.MaxRefreshRate): stai perdendo fluidità." 'ms-settings:display-advanced' }
+        else { & $e 'Frequenza dello schermo' 'ok' "$($v.CurrentRefreshRate) Hz, il massimo per questa risoluzione." }
+    }
+    if ($s) {
+        $m = Watt-Minimi $s; $p = Stato-Profilo
+        & $e 'Potenza della scheda video' $(if ($s.Limite -ge $m) { 'ok' } else { 'attenzione' }) "Limite $($s.Limite) W, valore di fabbrica $($s.LimiteFabbrica) W."
+        & $e 'Profilo di MSI Afterburner' $(if (-not $p.Numero) { 'info' } elseif ($p.Attivo) { 'ok' } else { 'attenzione' }) $(if ($p.Numero) { "$($p.Testo)." } else { 'Se ne usi uno, sceglilo nelle Impostazioni: verrà controllato a ogni partita.' })
+        $q = "$(Comando 'nvidia-smi' '--query-gpu=pcie.link.width.current,pcie.link.width.max --format=csv,noheader,nounits' | Select-Object -First 1)".Split(',')
+        if ($q.Count -eq 2) { if ([int]$q[0] -lt [int]$q[1]) { & $e 'Collegamento PCIe' 'attenzione' "La scheda usa $([int]$q[0]) linee su $([int]$q[1]): controlla che sia ben inserita nello slot principale." } else { & $e 'Collegamento PCIe' 'ok' "La scheda usa tutte le $([int]$q[1]) linee." } }
+        $bar = [regex]::Match("$(Comando 'nvidia-smi' '-q -d MEMORY')", 'BAR1 Memory Usage\s+Total\s+:\s+(\d+)')
+        if ($bar.Success) { if ([int]$bar.Groups[1].Value / 1024 -ge $s.TotaleGB * 0.9) { & $e 'Resizable BAR' 'ok' 'Attivo: il processore vede tutta la memoria video.' } else { & $e 'Resizable BAR' 'attenzione' 'Non attivo: si abilita dal BIOS (Above 4G Decoding e Resizable BAR).' } }
+    }
+    $r = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue)
+    if ($r) {
+        if ($r[0].ConfiguredClockSpeed -lt $r[0].Speed) { & $e 'Memoria RAM' 'attenzione' "Va a $($r[0].ConfiguredClockSpeed) MT/s ma può arrivare a $($r[0].Speed): attiva EXPO o XMP nel BIOS." }
+        elseif ($r.Count -eq 1) { & $e 'Memoria RAM' 'attenzione' 'Un solo modulo: con due moduli uguali molti giochi vanno meglio.' }
+        else { & $e 'Memoria RAM' 'ok' "$($r.Count) moduli a $($r[0].ConfiguredClockSpeed) MT/s." }
+    }
+    $gm = (Get-ItemProperty 'HKCU:\Software\Microsoft\GameBar' -ErrorAction SilentlyContinue).AutoGameModeEnabled
+    if ($gm -eq 0) { & $e 'Modalità gioco di Windows' 'attenzione' 'Spenta: conviene tenerla accesa.' 'ms-settings:gaming-gamemode' } else { & $e 'Modalità gioco di Windows' 'ok' 'Accesa.' }
+    if ((Piano-Attivo) -eq 'a1841308-3541-4fab-bc81-f71556f20b4a') { & $e 'Piano energetico' 'attenzione' 'È su Risparmio energia: frena il processore.' 'ms-settings:powersleep' } else { & $e 'Piano energetico' 'ok' 'Non limita le prestazioni.' }
+    $pieni = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue | Where-Object { $_.Size -and $_.FreeSpace / $_.Size -lt 0.08 })
+    if ($pieni) { & $e 'Spazio sui dischi' 'attenzione' "Quasi pieni: $(($pieni | ForEach-Object { "$($_.DeviceID) $([math]::Round($_.FreeSpace / 1GB)) GB liberi" }) -join ', ')." 'ms-settings:storagesense' } else { & $e 'Spazio sui dischi' 'ok' 'Nessun disco quasi pieno.' }
+    if ($script:PresentMon) { & $e 'Misura degli FPS' 'ok' 'PresentMon trovato.' } else { & $e 'Misura degli FPS' 'info' 'PresentMon non trovato: il rapporto non avrà gli FPS.' }
 }

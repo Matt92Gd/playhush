@@ -7,10 +7,13 @@
   "comfyui": { "porta": 8188, "azione": "libera" },
   "contenitoriDocker": [],
   "memoriaVideo": { "impara": true, "margineGB": 1, "giochi": {} },
+  "sfondo": { "attivo": true },
+  "chiudiProgrammi": [],
+  "pianoEnergia": "",
   "rallentaSempre": ["ollama", "com.docker.backend"],
   "alleggerisciRam": [],
   "bilanciamento": { "attivo": true, "cpuTotaleMinima": 50, "coreMinimi": 0.5, "proteggi": [] },
-  "potenza": { "controlla": true, "minimoWatt": 0, "attivitaAfterburner": "" },
+  "potenza": { "controlla": true, "minimoWatt": 0, "attivitaAfterburner": "", "profiloAfterburner": 0 },
   "attesaRipristino": 60,
   "notificaFine": true
 }

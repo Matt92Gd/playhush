@@ -1,8 +1,27 @@
 ﻿# Prove automatiche: usano solo una cartella temporanea, finti server e finti giochi. Non toccano l'installazione vera.
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\prove.ps1
-param([switch]$SenzaGiroCompleto)
+# Le tre parti non dipendono l'una dall'altra: senza indicazioni girano insieme, ognuna con la sua cartella.
+param([ValidateSet('tutte', 'funzioni', 'programma', 'giro')][string]$Parte = 'tutte')
 $ErrorActionPreference = 'Stop'
 $qui = $PSScriptRoot
+if ($Parte -eq 'tutte') {
+    $base = Join-Path ([IO.Path]::GetTempPath()) "modalita-gioco-esiti-$PID"; [void](New-Item -ItemType Directory -Force $base)
+    $parti = foreach ($n in 'funzioni', 'programma', 'giro') {
+        $p = Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -Command `"[Console]::OutputEncoding = [Text.Encoding]::UTF8; & '$($PSCommandPath.Replace("'", "''"))' -Parte $n; exit `$LASTEXITCODE`"" -WindowStyle Hidden -PassThru -RedirectStandardOutput "$base\$n.txt" -RedirectStandardError "$base\$n.err"
+        [void]$p.Handle; [pscustomobject]@{ Nome = $n; P = $p }
+    }
+    $si = 0; $no = 0; $limite = (Get-Date).AddMinutes(5)
+    foreach ($x in $parti) {
+        $finita = $x.P.WaitForExit([int][math]::Max(1, ($limite - (Get-Date)).TotalMilliseconds)); if (-not $finita) { & "$env:WINDIR\System32\taskkill.exe" /PID $x.P.Id /T /F | Out-Null }
+        $testo = @(Get-Content "$base\$($x.Nome).txt" -Encoding UTF8); $testo | Where-Object { $_ -and $_ -notmatch '^\d+ prove riuscite' }
+        # Una parte che si interrompe prima della riga finale conta come fallita
+        if ($finita -and "$($testo | Select-Object -Last 1)" -match '^(\d+) prove riuscite, (\d+) fallite$') { $si += [int]$Matches[1]; $no += [int]$Matches[2]; if ($x.P.ExitCode -ne [int]$Matches[2]) { $no++; "  NO   parte «$($x.Nome)»: codice di uscita $($x.P.ExitCode)" } }
+        else { $no++; "  NO   parte «$($x.Nome)» interrotta: $(Get-Content "$base\$($x.Nome).err" -Raw)" }
+    }
+    Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
+    "`n$si prove riuscite, $no fallite"
+    exit $no
+}
 $tmp = Join-Path ([IO.Path]::GetTempPath()) "modalita-gioco-prove-$PID"
 [void](New-Item -ItemType Directory -Force $tmp)
 $script:ok = 0; $script:no = 0
@@ -12,7 +31,7 @@ function Vero($x, $cosa) { if (-not $x) { throw $cosa } }
 function Errore([scriptblock]$b, $testo) { try { & $b } catch { if ($_.Exception.Message -like "*$testo*") { return }; throw "errore diverso: $($_.Exception.Message)" }; throw "doveva dare errore: $testo" }
 function Aspetta([scriptblock]$cond, $secondi, $cosa) { $f = (Get-Date).AddSeconds($secondi); while ((Get-Date) -lt $f) { if (& $cond) { return }; Start-Sleep -Milliseconds 300 }; throw "tempo scaduto: $cosa" }
 
-. "$qui\motore.ps1"; . "$qui\rapporto.ps1"
+. "$qui\motore.ps1"
 $Dati = $tmp; $FileLog = "$tmp\log.txt"; $FilePartite = "$tmp\partite.csv"; $FileStato = "$tmp\in-gioco.flag"; $FileMemorie = "$tmp\memoria.json"; $Prova = ''
 $Cfg = Config-Base; $script:Cartelle = Trova-CartelleGiochi
 
@@ -44,6 +63,7 @@ function Finto-Gioco($nome = 'gioco') { [pscustomobject]@{ Id = -5; Nome = $nome
 function Foto([array]$righe) { $f = @{}; foreach ($r in $righe) { $f[$r[0]] = [pscustomobject]@{ Id = $r[0]; Padre = $r[1]; Nome = $r[2]; Percorso = $r[3]; Secondi = $r[4] } }; $f }
 
 try {
+    if ($Parte -eq 'funzioni') {
     'File'
     Prova 'gli script sono UTF-8 con BOM e senza errori di sintassi' {
         foreach ($f in Get-ChildItem "$qui\*.ps1") {
@@ -66,11 +86,14 @@ try {
         Set-Content "$tmp\c.json" '{"comfyui":"no"}'; Errore { Leggi-Config "$tmp\c.json" } 'deve essere un blocco'
     }
 
-    Prova 'il menu cambia solo il modo, il resto del file resta uguale' {
-        Copy-Item "$qui\config.esempio.json" "$tmp\m.json"; Scrivi-Modo "$tmp\m.json" 'osserva'; Uguale (Leggi-Config "$tmp\m.json").modo 'osserva'
-        Uguale ([IO.File]::ReadAllText("$tmp\m.json").Replace('"osserva"', '"attiva"')) ([IO.File]::ReadAllText("$qui\config.esempio.json")) 'resto del file'
-        Set-Content "$tmp\m.json" '{"sogliaNoti":12}'; Scrivi-Modo "$tmp\m.json" 'alterna'; $c = Leggi-Config "$tmp\m.json"; Uguale $c.modo 'alterna'; Uguale $c.sogliaNoti 12
+    Prova 'la finestra cambia una voce sola, il resto del file resta uguale' {
+        Set-Content "$tmp\m.json" '{"_nota":"mia","modo":"attiva","cartelleGiochi":["D:\\Giochi & Altro\\*","C:\\u0026strano\\*"],"bilanciamento":{"coreMinimi":0.7}}' -Encoding UTF8
+        Scrivi-Voce "$tmp\m.json" 'modo' 'osserva'; Scrivi-Voce "$tmp\m.json" 'bilanciamento.attivo' $false; Scrivi-Voce "$tmp\m.json" 'potenza.profiloAfterburner' 1; Scrivi-Voce "$tmp\m.json" 'chiudiProgrammi' @('uno')
+        $c = Leggi-Config "$tmp\m.json"; Uguale $c.modo 'osserva'; Uguale $c.bilanciamento.attivo $false; Uguale $c.bilanciamento.coreMinimi 0.7; Uguale $c.potenza.profiloAfterburner 1; Uguale ($c.chiudiProgrammi -join ',') 'uno'
+        Uguale $c.cartelleGiochi[0] 'D:\Giochi & Altro\*'; Uguale $c.cartelleGiochi[1] 'C:\u0026strano\*'; Vero ((Get-Content "$tmp\m.json" -Raw) -like '*"mia"*') 'commento perso'
+        Scrivi-Voce "$tmp\m.json" 'chiudiProgrammi' @(); Uguale (Leggi-Config "$tmp\m.json").chiudiProgrammi.Count 0
     }
+    Prova 'un valore sbagliato non rovina il file' { $prima = Get-Content "$tmp\m.json" -Raw; Errore { Scrivi-Voce "$tmp\m.json" 'modo' 'turbo' } 'deve essere attiva'; Uguale (Get-Content "$tmp\m.json" -Raw) $prima; Uguale (Test-Path "$tmp\m.json.nuovo") $false }
 
     'Riconoscimento'
     Prova 'riconosce le cartelle di giochi ed esclude gli strumenti' {
@@ -79,6 +102,19 @@ try {
         Uguale (Percorso-Gioco 'C:\Steam\steamapps\common\wallpaper_engine\wallpaper64.exe') $false
         Uguale (Percorso-Gioco 'C:\XboxGames\Forza\GameLauncher.exe') $false
         Uguale (Percorso-Gioco 'C:\Programmi\foto.exe') $false; Uguale (Percorso-Gioco $null) $false
+    }
+
+    Prova 'nome leggibile del gioco' { Uguale (Titolo-Gioco 'F:\L\steamapps\common\Gioco Bello\bin\gb-win64.exe' 'gb-win64') 'Gioco Bello'; Uguale (Titolo-Gioco 'D:\x\y.exe' 'y') 'y' }
+
+    'Scheda video'
+    Prova 'riconosce un profilo Afterburner applicato e uno perso' {
+        $b = [Collections.Generic.List[byte]]::new(); $b.AddRange([BitConverter]::GetBytes(131072)); $b.AddRange([BitConverter]::GetBytes(40)); $b.AddRange([BitConverter]::GetBytes(0))
+        foreach ($i in 0..39) { foreach ($x in (450 + $i * 10), (300 + $i * 50), $(if ($i -lt 30) { 100 } else { -80 })) { $b.AddRange([BitConverter]::GetBytes([single]$x)) } }
+        $p = Sezione-Ini "[Startup]`r`nPowerLimit=45`r`n[Profile1]`r`nPowerLimit=100`r`nMemClkBoost=1000000`r`nVFCurve=$([BitConverter]::ToString($b.ToArray()).Replace('-', ''))`r`n[Profile2]`r`nPowerLimit=80" 'Profile1'
+        Uguale $p.PowerLimit 100; $c = @(Scostamenti-Curva $p.VFCurve); Uguale $c.Count 40; Uguale $c[0] 100; Uguale $c[39] -80
+        $vivo = [pscustomobject]@{ Potenza = 100; Core = 0; Memoria = 1000; Curva = @($c) }; Uguale @(Differenze-Profilo $p $vivo).Count 0
+        $vivo.Curva = @($c | ForEach-Object { $_ + 15 }); Uguale @(Differenze-Profilo $p $vivo).Count 0 'un gradino si tollera'
+        $vivo.Curva = @(0) * 40; $vivo.Potenza = 45; $d = @(Differenze-Profilo $p $vivo); Uguale $d.Count 2; Vero ("$d" -like '*45% invece di 100%*curva diversa*') "$d"
     }
 
     'Memoria video'
@@ -137,7 +173,42 @@ try {
 
     Prova 'elenchi vuoti nella configurazione: nessun errore' { $Cfg.rallentaSempre = @(); Rallenta-Fissi; Alleggerisci-Ram; Ferma-Contenitori }
 
-    'Fotogrammi e rapporto'
+    Prova 'dopo il gioco: solo programmi dell''utente, mai gioco, Windows, protetti o altri utenti' {
+        $f = @{}; foreach ($r in @(@(10, 1, 1, 'gioco', 'C:\G\gioco.exe'), @(20, 1, 1, 'editor', 'C:\e.exe'), @(30, 10, 1, 'figlio', 'C:\x.exe'), @(1, 0, 1, 'avviatore', 'C:\a.exe'), @(40, 2, 1, 'discord', 'C:\d.exe'), @(50, 2, 1, 'servizio', "$env:WINDIR\System32\s.exe"), @(60, 2, 0, 'altro', 'C:\o.exe'), @(70, 2, 1, 'aiuto', 'C:\G\bin\aiuto.exe'), @(80, 2, 1, 'SuperLauncher', 'C:\l.exe'), @(90, 2, 1, 'secondo', 'D:\steamapps\common\B\b.exe'), @(95, 2, 1, 'senza', $null))) { $f[$r[0]] = [pscustomobject]@{ Id = $r[0]; Padre = $r[1]; Sessione = $r[2]; Nome = $r[3]; Percorso = $r[4] } }
+        Uguale (@(Scegli-Sfondo $f 10 1).Nome -join ',') 'editor'
+    }
+    Prova 'chi nasce da un programma rallentato torna normale alla fine' {
+        $bat = "$tmp\padre.vbs"; Set-Content $bat 'WScript.Sleep 2500: CreateObject("WScript.Shell").Run "ping.exe -n 60 127.0.0.1", 0, False: WScript.Sleep 60000'
+        Copy-Item "$env:WINDIR\System32\wscript.exe" "$tmp\padre$PID.exe"; Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\figlio$PID.exe"; (Get-Content $bat) -replace 'ping.exe', "$tmp\figlio$PID.exe" | Set-Content $bat
+        $p = Start-Process "$tmp\padre$PID.exe" "`"$bat`"" -PassThru -WindowStyle Hidden
+        try {
+            $p.PriorityClass = 'Normal'; Salva-Stato @{ contenitori = @(); priorita = @() }; Uguale (Cambia-Priorita $p.Id "padre$PID" 'BelowNormal') $true
+            Aspetta { Get-Process "figlio$PID" -ErrorAction SilentlyContinue } 15 'programma figlio'; $f = Get-Process "figlio$PID"; Uguale $f.PriorityClass 'BelowNormal' 'ereditata'
+            Adotta-Figli (Foto-Processi); Uguale @((Leggi-Stato).priorita).Count 2; Rimetti-Priorita; Uguale (Get-Process -Id $f.Id).PriorityClass 'Normal'; Uguale (Get-Process -Id $p.Id).PriorityClass 'Normal'
+        } finally { Stop-Process -Id $p.Id -Force; Get-Process "figlio$PID" -ErrorAction SilentlyContinue | Stop-Process -Force; Remove-Item $FileStato -ErrorAction SilentlyContinue }
+    }
+    Prova 'i comandi esterni danno testo e codice, senza bloccarsi' {
+        Uguale (Comando "$env:WINDIR\System32\cmd.exe" '/c echo ciao& exit 3') 'ciao'; Uguale $Codice 3; Uguale "$(Comando 'non-esiste.exe' '')" ''; Uguale $Codice -1
+        $t = Get-Date; $null = Comando "$env:WINDIR\System32\ping.exe" '-n 20 127.0.0.1' 1; Uguale $Codice -1; Vero (((Get-Date) - $t).TotalSeconds -lt 5) 'non si è fermato'
+    }
+    Prova 'il piano energetico cambia e torna com''era' {
+        & {
+            $script:piano = '11111111-1111-1111-1111-111111111111'
+            function Comando($f, $a) { $script:Codice = 0; if ($a -match '/setactive (.+)') { $script:piano = $Matches[1] } else { "GUID: $($script:piano)  (x)" } }
+            $Cfg.pianoEnergia = '22222222-2222-2222-2222-222222222222'; Cambia-Piano; Uguale $script:piano $Cfg.pianoEnergia; Cambia-Piano; Uguale (Leggi-Stato).piano '11111111-1111-1111-1111-111111111111'
+            Rimetti-Piano; Uguale $script:piano '11111111-1111-1111-1111-111111111111'; Uguale (Leggi-Stato).piano ''; $Cfg.pianoEnergia = ''; Remove-Item $FileStato
+        }
+    }
+    Prova 'chiude solo con le buone e riapre dopo' {
+        $n = "ostinato$PID"; Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\$n.exe"; $p = Start-Process "$tmp\$n.exe" '-n 60 127.0.0.1' -WindowStyle Hidden -PassThru
+        try {
+            $Cfg.chiudiProgrammi = @($n, 'discord'); Chiudi-Programmi; Vero (Get-Process -Id $p.Id -ErrorAction SilentlyContinue) 'chiuso a forza'; Uguale @((Leggi-Stato).programmi).Count 0
+            Stop-Process -Id $p.Id; $p.WaitForExit(); Salva-Stato @{ programmi = @("$tmp\$n.exe") }; Riapri-Programmi; Vero ((Get-Content $FileLog -Encoding UTF8) -like "*Riaperto $n*") 'non riaperto'; Uguale @((Leggi-Stato).programmi).Count 0
+        } finally { $Cfg.chiudiProgrammi = @(); Get-Process $n -ErrorAction SilentlyContinue | Stop-Process -Force; Remove-Item $FileStato -ErrorAction SilentlyContinue }
+    }
+    Prova 'il controllo del PC legge e non dà errori' { $r = @(Controlli-PC); Vero ($r.Count -ge 4) "solo $($r.Count) voci"; Uguale @($r | Where-Object { $_.Esito -notin 'ok', 'attenzione', 'info' -or -not $_.Testo }).Count 0 }
+
+    'Fotogrammi e confronto'
     Prova 'FPS, 1% low e scatti giusti su dati noti' {
         $r = @('Application,SwapChainAddress,MsBetweenPresents') + @(1..990 | ForEach-Object { 'g.exe,0x1,10.0' }) + @(1..10 | ForEach-Object { 'g.exe,0x1,50.0' }) + @(1..5 | ForEach-Object { 'g.exe,0x2,500' }) + 'g.exe,0x1,NA', 'g.exe,0x1'
         Set-Content "$tmp\f.csv" $r; $f = @(Leggi-Fotogrammi "$tmp\f.csv"); Uguale $f.Count 1000; $c = Conti-Fotogrammi $f
@@ -150,30 +221,35 @@ try {
         $e = @{}; Confronta-Partite $x | ForEach-Object { $e[$_.Gioco] = $_ }
         Uguale $e.A.Esito 'meglio in tutte le partite'; Uguale ([math]::Round($e.A.Differenza)) 37; Uguale $e.B.Esito 'nessuna differenza chiara'; Vero ($e.C.Esito -like 'servono 3 partite*') $e.C.Esito
     }
-    Prova 'la pagina del rapporto rende innocui i nomi strani' {
-        & $riga '<script>x</script>' 'attiva' 80 | Export-Csv "$tmp\r.csv" -Delimiter ';' -NoTypeInformation -Encoding UTF8
-        $h = [IO.File]::ReadAllText((Crea-Rapporto "$tmp\r.csv" "$tmp\r.html")); Vero ($h -notmatch '<script>') 'nome non protetto'; Vero ($h -match '&lt;script&gt;') 'nome mancante'
+    Prova 'il file delle partite della versione 4 viene completato, non perso' {
+        & $riga 'vecchio' 'attiva' 80 | Export-Csv $FilePartite -Delimiter ';' -NoTypeInformation -Encoding UTF8
+        $g = Nuova-Partita ([pscustomobject]@{ Id = -5; Nome = 'nuovo'; Percorso = 'D:\steamapps\common\Nuovo Gioco\n.exe' }); $Cfg.notificaFine = $false; Finisci-Partita $g
+        $p = @(Import-Csv $FilePartite -Delimiter ';'); Uguale $p.Count 2; Uguale $p[0].Titolo 'vecchio'; Uguale $p[0].Fps1Low 80; Uguale $p[1].Titolo 'Nuovo Gioco'; Remove-Item $FilePartite
     }
     Prova '«alterna» cambia modo a ogni partita dello stesso gioco' {
         $Cfg.modo = 'alterna'; Uguale (Scegli-Modo 'A') 'attiva'
         & $riga 'A' 'attiva' 80 | Export-Csv $FilePartite -Delimiter ';' -NoTypeInformation -Encoding UTF8; Uguale (Scegli-Modo 'A') 'osserva'; Uguale (Scegli-Modo 'B') 'attiva'; Remove-Item $FilePartite; $Cfg.modo = 'attiva'
     }
 
-    'Installazione'
-    Prova 'installa e disinstalla in una cartella finta, tenendo la configurazione' {
-        [void](New-Item -ItemType Directory "$tmp\avvio"); & "$qui\installa.ps1" -Dati "$tmp\inst" -Avvio "$tmp\avvio" -NonAvviare | Out-Null
-        Vero (Test-Path "$tmp\avvio\Modalita Gioco AI.lnk") 'manca il collegamento'; Set-Content "$tmp\inst\config.json" '{"modo":"osserva"}'
-        & "$qui\installa.ps1" -Dati "$tmp\inst" -Avvio "$tmp\avvio" -NonAvviare | Out-Null; Uguale (Leggi-Config "$tmp\inst\config.json").modo 'osserva'
-        & "$qui\disinstalla.ps1" -Avvio "$tmp\avvio" | Out-Null; Uguale (Test-Path "$tmp\avvio\Modalita Gioco AI.lnk") $false 'collegamento'; Vero (Test-Path "$tmp\inst\config.json") 'configurazione cancellata'
+    }
+    $exe = "$tmp\ModalitaGioco.exe"
+    if ($Parte -eq 'programma') {
+    'Programma'
+    Prova 'si compila con quello che c''è in Windows, con la versione giusta' { $r = & "$qui\compila.ps1" -Uscita $exe; Vero (Test-Path $exe) "$r"; Uguale (Get-Item $exe).VersionInfo.FileVersion "$Versione.0"; Vero ($r -notmatch 'warning') "$r" }
+    Prova 'tutte le pagine si disegnano, tema scuro e chiaro' {
+        foreach ($t in '', ' --chiaro') { $p = Start-Process $exe "--foto `"$tmp\foto`"$t" -PassThru -RedirectStandardError "$tmp\foto.txt"; if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'bloccato' }; Uguale (Get-Content "$tmp\foto.txt" -Raw) '' 'errori' }
+        Uguale @(Get-ChildItem "$tmp\foto\*.png" | Where-Object Length -gt 30000).Count 12
     }
 
-    if (-not $SenzaGiroCompleto) {
+    }
+    if ($Parte -eq 'giro') {
         'Giro completo con un finto gioco'
+        $null = & "$qui\compila.ps1" -Uscita $exe
         # Copie di ping con nomi unici, così le prove non scambiano altri programmi per i loro
         $nomeG = "fintogioco$PID"; $nomeF = "fintofondo$PID"; Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\$nomeG.exe"; Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\$nomeF.exe"
         $d = "$tmp\giro"; [void](New-Item -ItemType Directory $d)
-        Set-Content "$d\config.json" "{`"intervalloSecondi`":1,`"attesaRipristino`":4,`"notificaFine`":false,`"ollama`":{`"indirizzo`":`"http://127.0.0.1:9`"},`"comfyui`":{`"azione`":`"niente`"},`"rallentaSempre`":[`"$nomeF`"],`"alleggerisciRam`":[`"$nomeF`"],`"potenza`":{`"controlla`":false}}"
-        $avvia = { Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File `"$qui\modalita-gioco.ps1`" -Prova $nomeG -Dati `"$d`"" -WindowStyle Hidden -PassThru }
+        Set-Content "$d\config.json" "{`"intervalloSecondi`":1,`"attesaRipristino`":4,`"notificaFine`":false,`"sfondo`":{`"attivo`":false},`"ollama`":{`"indirizzo`":`"http://127.0.0.1:9`"},`"comfyui`":{`"azione`":`"niente`"},`"rallentaSempre`":[`"$nomeF`"],`"alleggerisciRam`":[`"$nomeF`"],`"potenza`":{`"controlla`":false}}"
+        $avvia = { Start-Process $exe "--nascosto --prova $nomeG --dati `"$d`"" -PassThru }
         $fondo = Start-Process "$tmp\$nomeF.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; $fondo.PriorityClass = 'Normal'
         $reg = { Get-Content "$d\game-watch.log" -Encoding UTF8 -ErrorAction SilentlyContinue }
         $classe = { "$((Get-Process -Id $fondo.Id).PriorityClass)" }
@@ -184,7 +260,7 @@ try {
                 Aspetta { (& $classe) -eq 'Idle' } 40 'priorità abbassata'; Aspetta { (& $reg) -like '*RAM libera*' } 15 'RAM alleggerita'
                 Stop-Process -Id $g.Id; Aspetta { Test-Path "$d\partite.csv" } 15 'rapporto'
                 Uguale (& $classe) 'Idle' 'durante l''attesa resta tutto fermo:'; Aspetta { -not (Test-Path "$d\in-gioco.flag") } 15 'ripristino'; Uguale (& $classe) 'Normal'
-                $r = @(Import-Csv "$d\partite.csv" -Delimiter ';'); Uguale $r.Count 1; Uguale $r[0].Gioco $nomeG; Uguale $r[0].Modo 'attiva'
+                $r = @(Import-Csv "$d\partite.csv" -Delimiter ';'); Uguale $r.Count 1; Uguale $r[0].Gioco $nomeG; Uguale $r[0].Modo 'attiva'; Uguale $r[0].Titolo $nomeG
             }
             Prova 'gioco riavviato subito: non ripristina a metà' {
                 $n = @((& $reg) -like '*Ripristino completato*').Count

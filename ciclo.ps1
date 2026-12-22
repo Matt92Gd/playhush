@@ -1,0 +1,142 @@
+﻿# Modalità Gioco: ciclo principale. Lo esegue ModalitaGioco.exe dopo motore.ps1, passando:
+#   $Ponte = collegamento con la finestra, $Dati = cartella dei dati, $Prova = nome di un finto gioco (solo per le prove)
+$ErrorActionPreference = 'Continue'
+$FileConfig  = "$Dati\config.json"
+$FileLog     = "$Dati\game-watch.log"
+$FilePartite = "$Dati\partite.csv"
+$FileStato   = "$Dati\in-gioco.flag"      # esiste = si sta giocando
+$FileMemorie = "$Dati\memoria-giochi.json"
+$script:gioco = $null; $script:sopra = 0; $script:chiusoAlle = $null; $script:Pausa = $false; $script:Esci = $false; $script:Guasto = ''
+
+# ---------- Dati per la finestra ----------
+
+function Pubblica {
+    $g = $script:gioco
+    $Ponte.Stato = @{
+        versione = $Versione; guasto = $script:Guasto; modo = "$($Cfg.modo)"; presentMon = [bool]$script:PresentMon
+        fase = $(if ($script:Guasto) { 'errore' } elseif ($g) { 'gioco' } elseif ($script:Pausa) { 'pausa' } elseif ($script:chiusoAlle) { 'attesa' } else { 'pronto' })
+        titolo = $(if ($g) { $g.Titolo }); nome = $(if ($g) { $g.Nome }); inizio = $(if ($g) { $g.Inizio.ToString('s') }); modoPartita = $(if ($g) { $g.Modo })
+        fps = $(if ($g -and $g.Ultima) { $g.Ultima.Fps }); low1 = $(if ($g -and $g.Ultima) { $g.Ultima.Low1 })
+        fatto = $script:Fatto
+    } | ConvertTo-Json -Depth 5 -Compress
+}
+function Pubblica-Config {
+    $piani = @(Comando 'powercfg' '/list' | ForEach-Object { if ($_ -match '([0-9a-f]{8}-[0-9a-f-]{27})\s+\((.+)\)') { @{ id = $Matches[1]; nome = $Matches[2] } } })
+    $Ponte.Config = @{ cfg = $Cfg; protetti = $ProteggiBase; piani = $piani; cartelle = @($script:Cartelle) } | ConvertTo-Json -Depth 6 -Compress
+}
+function Pubblica-Partite {
+    $r = @(if (Test-Path -LiteralPath $FilePartite) { Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8 })
+    $Ponte.Partite = @{ confronto = @(Confronta-Partite $r); righe = @($r | Select-Object -Last 200) } | ConvertTo-Json -Depth 4 -Compress
+}
+
+function Carica-Config {
+    $script:Cfg = Leggi-Config $FileConfig
+    $script:Cartelle = Trova-CartelleGiochi
+}
+
+# ---------- Partita ----------
+
+function Inizia($trovato, $descr) {
+    $script:chiusoAlle = $null
+    $script:gioco = Nuova-Partita $trovato
+    $script:Fatto = @{}; Pubblica
+    Entra-In-Gioco $script:gioco $descr
+}
+function Termina {
+    $finito = $script:gioco; $script:gioco = $null; $script:sopra = 0
+    Finisci-Partita $finito; Pubblica-Partite
+}
+
+function Un-Giro {
+    $g = $script:gioco
+    if ($g) {
+        # Solo ID e nome, presi dall'elenco di Windows: il gioco non viene aperto
+        $vivo = Get-Process -Id $g.Id -ErrorAction SilentlyContinue
+        if (-not $vivo -or $vivo.ProcessName -ne $g.Nome) {
+            Scrivi 'Gioco chiuso'; $script:chiusoAlle = Get-Date; Termina
+        } else {
+            Misura-Fotogrammi $g
+            if ($g.Modo -eq 'attiva') { Bilancia $g }
+            if (((Get-Date) - $g.UltimoControllo).TotalSeconds -ge 60) {
+                $uso = Uso-3D
+                Controllo-Minuto $g $uso
+                $altro = if ($uso[$g.Id] -lt 10) { Cerca-Gioco $uso }
+                if ($altro -and $altro.Id -ne $g.Id) {
+                    # Era la finestra di avvio: il gioco vero è un altro programma
+                    Scrivi "Passo da $($g.Nome) a $($altro.Nome)"
+                    Termina; Inizia $altro "$($altro.Nome) ($($altro.Uso)%)"
+                } elseif (((Get-Date) - $g.UltimoUso).TotalMinutes -ge $Cfg.minutiFermo) {
+                    Scrivi "Gioco aperto ma fermo da $($Cfg.minutiFermo) minuti"; Termina
+                }
+            }
+        }
+    } elseif (-not $script:Pausa) {
+        $trovato = Cerca-Gioco (Uso-3D)
+        if ($trovato) { $script:sopra++ } else { $script:sopra = 0 }
+        if ($trovato -and ($trovato.Noto -or $script:sopra -ge $Cfg.letturePerEntrare)) {
+            try { Carica-Config } catch { Avvisa "$($_.Exception.Message). Uso la configurazione di prima." }
+            Inizia $trovato "$($trovato.Nome) ($($trovato.Uso)%$(if ($trovato.Noto) { ', cartella di giochi' }))"
+        }
+    }
+    # Fuori dal gioco ma con il file ancora lì: c'è un ripristino da fare (o da riprovare)
+    if (-not $script:gioco -and $script:sopra -eq 0 -and (-not $script:chiusoAlle -or ((Get-Date) - $script:chiusoAlle).TotalSeconds -ge $Cfg.attesaRipristino)) {
+        $script:chiusoAlle = $null
+        if (Test-Path -LiteralPath $FileStato) { $null = Ripristina }
+    }
+    Pubblica
+}
+
+# ---------- Ordini dalla finestra ----------
+
+function Cambia-Voce($voce, $valore) {
+    Scrivi-Voce $FileConfig $voce $valore
+    Carica-Config
+    Scrivi "Impostazione cambiata: $voce"
+    # Un programma appena protetto torna subito come prima, senza aspettare la fine della partita
+    if ($voce -eq 'bilanciamento.proteggi' -and (Test-Path -LiteralPath $FileStato)) { $ids = @((Leggi-Stato).priorita | Where-Object { Protetto $_.nome } | ForEach-Object { $_.id }); if ($ids) { Rimetti-Priorita $ids } }
+    Pubblica-Config
+}
+function Esegui-Ordine($o) {
+    switch ($o.Azione) {
+        'voce'      { Cambia-Voce $o.Voce $o.Valore }
+        'rileggi'   { Carica-Config; $script:Guasto = ''; Pubblica-Config }
+        'controlli' { $Ponte.Controlli = ConvertTo-Json @(Controlli-PC) -Depth 3 -Compress }
+        'pausa'     {
+            $script:Pausa = [bool]$o.Valore; Scrivi $(if ($script:Pausa) { 'Messa in pausa' } else { 'Pausa finita' })
+            if ($script:Pausa) { if ($script:gioco) { Termina }; $script:chiusoAlle = $null; if (Test-Path -LiteralPath $FileStato) { $null = Ripristina } }
+        }
+        'nonGioco'  {
+            if (-not $script:gioco) { return }
+            $nome = $script:gioco.Nome; Scrivi "$nome non è un gioco: non lo tratterò più come tale"
+            Termina; $script:chiusoAlle = $null
+            Cambia-Voce 'escludi' @(@($Cfg.escludi) + $nome | Select-Object -Unique)
+            if (Test-Path -LiteralPath $FileStato) { $null = Ripristina }
+        }
+        'esci'      { $script:Esci = $true }
+    }
+    Pubblica
+}
+
+# ---------- Avvio e ciclo ----------
+
+$script:Cfg = Config-Base
+try { Carica-Config } catch { $script:Guasto = $_.Exception.Message; Scrivi "Configurazione da correggere: $($script:Guasto)" }
+$script:PresentMon = Trova-PresentMon
+if ((Test-Path -LiteralPath $FileLog) -and (Get-Item -LiteralPath $FileLog).Length -gt 1MB) { Move-Item -LiteralPath $FileLog "$FileLog.vecchio" -Force }
+Get-ChildItem "$Dati\fotogrammi-*.csv" -ErrorAction SilentlyContinue | Remove-Item -ErrorAction SilentlyContinue   # campioni rimasti da uno spegnimento
+Scrivi "Avvio v$Versione, modo $($Cfg.modo), PresentMon $(if ($script:PresentMon) { 'trovato' } else { 'non trovato' })$(if ($Prova) { " - PROVA con $Prova" })"
+Pubblica; Pubblica-Config; Pubblica-Partite
+
+while (-not $script:Esci) {
+    # Con la configurazione sbagliata non si interviene su niente: si aspetta che venga corretta
+    if (-not $script:Guasto) { try { Un-Giro } catch { Scrivi "errore: $($_.Exception.Message) (riga $($_.InvocationInfo.ScriptLineNumber))" } }
+    $fine = (Get-Date).AddSeconds($Cfg.intervalloSecondi)
+    while (-not $script:Esci -and ($manca = [int]($fine - (Get-Date)).TotalMilliseconds) -gt 0) {
+        $o = $Ponte.Attendi($manca); if (-not $o) { break }
+        try { Esegui-Ordine $o } catch { Avvisa "$($o.Azione) $($o.Voce): $($_.Exception.Message)"; Pubblica-Config }
+    }
+}
+
+if ($script:gioco) { Termina }
+if (Test-Path -LiteralPath $FileStato) { $null = Ripristina }
+Scrivi 'Programma chiuso'

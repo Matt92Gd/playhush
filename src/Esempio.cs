@@ -1,0 +1,49 @@
+using System;
+using System.Collections.Generic;
+using System.Web.Script.Serialization;
+
+namespace ModalitaGioco
+{
+    // Dati inventati per provare la finestra e fare le immagini della documentazione (--demo, --foto). Non toccano il PC.
+    static class Esempio
+    {
+        static readonly JavaScriptSerializer js = new JavaScriptSerializer(); static int n;
+        public const string Registro = "2026-01-10 21:02:11 GIOCO rilevato: esempio (78%, cartella di giochi) - modo attiva\n2026-01-10 21:02:12   Ollama: tolto modello-esempio:7b (4.7 GB di memoria video)\n2026-01-10 21:02:14   Priorità al gioco: 64 processi in background passano dopo\n2026-01-10 21:02:16   RAM libera: da 14.1 a 16.8 GB (alleggeriti 9 programmi, nessuno chiuso)\n2026-01-10 21:02:17   Scheda video: Profilo 1 attivo e verificato, limite 220 W\n2026-01-10 22:31:40 Gioco chiuso\n2026-01-10 22:32:44 Ripristino completato";
+
+        static object Fatto(string t) { return new { Testo = t, Esito = "ok" }; }
+        static object Partita(string q, string g, string m, int min, double f, double l, double s, int c) { return new { Inizio = q, Gioco = g, Titolo = g, Modo = m, Minuti = min, FpsMedi = f, Fps1Low = l, ScattiAlMinuto = s, GradiMassimi = c }; }
+        static object Controllo(string n, string t, string e = "ok", string a = "") { return new { Nome = n, Testo = t, Esito = e, Apri = a }; }
+
+        public static void Riempi(Ponte p)
+        {
+            p.Config = js.Serialize(new
+            {
+                cfg = new { modo = "attiva", sfondo = new { attivo = true }, bilanciamento = new { attivo = true, proteggi = new[] { "musica" } }, potenza = new { controlla = true, profiloAfterburner = 1 }, notificaFine = true, pianoEnergia = "", chiudiProgrammi = new[] { "sincronia" }, alleggerisciRam = new[] { "browser" }, contenitoriDocker = new string[0] },
+                protetti = new[] { "discord", "steam*" }, piani = new[] { new { id = "a", nome = "Bilanciato" }, new { id = "b", nome = "Prestazioni elevate" } }
+            });
+            p.Stato = js.Serialize(new
+            {
+                fase = "gioco", titolo = "Gioco di esempio", nome = "esempio", inizio = DateTime.Now.AddMinutes(-47).ToString("s"), modo = "attiva", modoPartita = "attiva", presentMon = true, fps = 141.2, low1 = 103.8,
+                fatto = new { priorita = Fatto("64 processi in background passano dopo il gioco"), processore = Fatto("Nessun programma disturba il gioco"), video = Fatto("Liberati 4,7 GB di memoria video dai modelli AI"), ram = Fatto("RAM libera da 14,1 a 16,8 GB"), potenza = Fatto("Profilo 1 attivo e verificato, limite 220 W"), programmi = Fatto("Chiusi: sincronia") }
+            });
+            p.Partite = js.Serialize(new
+            {
+                confronto = new object[] { new { Titolo = "Corse di esempio", Con = 92, Senza = 86, Differenza = 7.0, Esito = "meglio in tutte le partite" }, new { Titolo = "Avventura di esempio", Con = 71, Senza = 70, Differenza = 1.4, Esito = "nessuna differenza chiara" }, new { Titolo = "Gioco di esempio", Con = 104, Senza = (object)null, Differenza = (object)null, Esito = "servono 3 partite per parte (ora 2 con e 0 senza)" } },
+                righe = new[] { Partita("2026-01-06 21:10", "Corse di esempio", "osserva", 52, 121, 86, 1.9, 68), Partita("2026-01-07 21:32", "Corse di esempio", "attiva", 44, 124, 92, 1.1, 67), Partita("2026-01-08 18:05", "Avventura di esempio", "osserva", 73, 96, 70, .8, 70), Partita("2026-01-08 21:15", "Avventura di esempio", "attiva", 61, 97, 71, .7, 70), Partita("2026-01-09 21:40", "Gioco di esempio", "attiva", 38, 139, 104, .4, 66), Partita("2026-01-10 21:02", "Gioco di esempio", "attiva", 89, 141, 104, .5, 67) }
+            });
+            p.Controlli = js.Serialize(new[] {
+                Controllo("Frequenza dello schermo", "È a 60 Hz ma può arrivare a 144: stai perdendo fluidità.", "attenzione", "ms-settings:display-advanced"), Controllo("Potenza della scheda video", "Limite 220 W, valore di fabbrica 220 W."), Controllo("Profilo di MSI Afterburner", "Profilo 1 attivo e verificato."),
+                Controllo("Collegamento PCIe", "La scheda usa tutte le 16 linee."), Controllo("Resizable BAR", "Attivo: il processore vede tutta la memoria video."), Controllo("Memoria RAM", "2 moduli a 6000 MT/s."), Controllo("Modalità gioco di Windows", "Accesa."), Controllo("Spazio sui dischi", "Nessun disco quasi pieno.") });
+        }
+        public static Lettura Misura()
+        {
+            n++; Func<double, double, double> onda = (c, a) => c + a * Math.Sin(n / 5.0) + a * .6 * Math.Sin(n / 1.7);
+            return new Lettura { Scheda = true, Gpu = Math.Min(99, onda(94, 3)), Gradi = 66, Watt = onda(198, 6), Limite = 220, VideoUsata = 7.9 + .15 * Math.Sin(n / 8.0), VideoTotale = 12, Clock = 2730, Cpu = onda(38, 7), RamUsata = 15.2 + .2 * Math.Sin(n / 9.0), RamTotale = 32 };
+        }
+        static UsoProgramma P(string n, double c, double r, int q = 1, string f = "C:\\Esempio\\programma.exe") { return new UsoProgramma { Nome = n, Cpu = c, RamMB = r, Processi = q, Percorso = f }; }
+        public static List<UsoProgramma> Programmi()
+        {
+            return new List<UsoProgramma> { P("esempio", 31.4, 6900), P("browser", .8, 2150, 18), P("editor", .4, 940, 6), P("sincronia", .1, 610, 2), P("discord", .6, 480, 5), P("steam", .2, 390, 3), P("musica", .3, 320, 4), P("explorer", .1, 210, 1, "C:\\Windows\\explorer.exe"), P("luci", 0, 95) };
+        }
+    }
+}
