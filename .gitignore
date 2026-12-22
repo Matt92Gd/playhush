@@ -1,0 +1,8 @@
+config.json
+memoria-giochi.json
+partite.csv
+rapporto.html
+in-gioco.flag
+fotogrammi-*.csv
+*.log
+*.vecchio

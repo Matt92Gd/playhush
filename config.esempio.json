@@ -1,0 +1,16 @@
+{
+  "_leggimi": "Tutte le voci sono facoltative: quelle che togli usano il valore di base. Nei percorsi le barre vanno doppie: C:\\\\Giochi\\\\*",
+  "modo": "attiva",
+  "cartelleGiochi": [],
+  "escludi": [],
+  "ollama": { "indirizzo": "http://127.0.0.1:11434" },
+  "comfyui": { "porta": 8188, "azione": "libera" },
+  "contenitoriDocker": [],
+  "memoriaVideo": { "impara": true, "margineGB": 1, "giochi": {} },
+  "rallentaSempre": ["ollama", "com.docker.backend"],
+  "alleggerisciRam": [],
+  "bilanciamento": { "attivo": true, "cpuTotaleMinima": 50, "coreMinimi": 0.5, "proteggi": [] },
+  "potenza": { "controlla": true, "minimoWatt": 0, "attivitaAfterburner": "" },
+  "attesaRipristino": 60,
+  "notificaFine": true
+}

@@ -1,0 +1,25 @@
+name: Controlli
+
+# Sintassi, codifica e tutte le prove automatiche su Windows PowerShell 5.1, con finti giochi e finti server.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  controlli:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Esegui le prove (PowerShell 5.1)
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\prove.ps1
+          if ($LASTEXITCODE -ne 0) { throw "prove fallite: $LASTEXITCODE" }

@@ -1,0 +1,210 @@
+﻿# Prove automatiche: usano solo una cartella temporanea, finti server e finti giochi. Non toccano l'installazione vera.
+#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\prove.ps1
+param([switch]$SenzaGiroCompleto)
+$ErrorActionPreference = 'Stop'
+$qui = $PSScriptRoot
+$tmp = Join-Path ([IO.Path]::GetTempPath()) "modalita-gioco-prove-$PID"
+[void](New-Item -ItemType Directory -Force $tmp)
+$script:ok = 0; $script:no = 0
+function Prova($nome, [scriptblock]$corpo) { try { & $corpo; $script:ok++; "  ok   $nome" } catch { $script:no++; "  NO   $nome -> $($_.Exception.Message) (riga $($_.InvocationInfo.ScriptLineNumber))" } }
+function Uguale($avuto, $atteso, $cosa = '') { if ("$avuto" -ne "$atteso") { throw "$cosa atteso «$atteso», avuto «$avuto»" } }
+function Vero($x, $cosa) { if (-not $x) { throw $cosa } }
+function Errore([scriptblock]$b, $testo) { try { & $b } catch { if ($_.Exception.Message -like "*$testo*") { return }; throw "errore diverso: $($_.Exception.Message)" }; throw "doveva dare errore: $testo" }
+function Aspetta([scriptblock]$cond, $secondi, $cosa) { $f = (Get-Date).AddSeconds($secondi); while ((Get-Date) -lt $f) { if (& $cond) { return }; Start-Sleep -Milliseconds 300 }; throw "tempo scaduto: $cosa" }
+
+. "$qui\motore.ps1"; . "$qui\rapporto.ps1"
+$Dati = $tmp; $FileLog = "$tmp\log.txt"; $FilePartite = "$tmp\partite.csv"; $FileStato = "$tmp\in-gioco.flag"; $FileMemorie = "$tmp\memoria.json"; $Prova = ''
+$Cfg = Config-Base; $script:Cartelle = Trova-CartelleGiochi
+
+# Finto server HTTP: risponde con testi fissi e annota le richieste
+function Finto-Server([hashtable]$risposte) {
+    $t = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0; $t.Start()
+    $visto = [Collections.ArrayList]::Synchronized((New-Object Collections.ArrayList))
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript({ param($t, $risposte, $visto)
+        while ($true) {
+            try { $c = $t.AcceptTcpClient() } catch { return }
+            try {
+                $s = $c.GetStream(); $s.ReadTimeout = 1500; $b = New-Object byte[] 8192; $testo = ''
+                do {
+                    $n = $s.Read($b, 0, $b.Length); $testo += [Text.Encoding]::UTF8.GetString($b, 0, $n)
+                    $fine = $testo.IndexOf("`r`n`r`n"); $lungo = if ($testo -match '(?i)Content-Length:\s*(\d+)') { [int]$Matches[1] } else { 0 }
+                    if ($testo -match '(?i)Expect: 100-continue' -and $fine -ge 0 -and $testo.Length -lt $fine + 4 + $lungo) { $k = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 100 Continue`r`n`r`n"); $s.Write($k, 0, $k.Length) }
+                } while ($n -gt 0 -and ($fine -lt 0 -or $testo.Length -lt $fine + 4 + $lungo))
+                $via = $testo.Split(' ')[1]; [void]$visto.Add("$via $($testo.Substring($fine + 4))")
+                $r = [Text.Encoding]::UTF8.GetBytes($(if ($risposte[$via]) { $risposte[$via] } else { '{}' }))
+                $h = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: application/json`r`nContent-Length: $($r.Length)`r`nConnection: close`r`n`r`n")
+                $s.Write($h, 0, $h.Length); $s.Write($r, 0, $r.Length)
+            } catch { } finally { $c.Close() }
+        } }).AddArgument($t).AddArgument($risposte).AddArgument($visto)
+    [void]$ps.BeginInvoke()
+    [pscustomobject]@{ Porta = $t.LocalEndpoint.Port; Visto = $visto; Ascolto = $t }
+}
+function Finto-Gioco($nome = 'gioco') { [pscustomobject]@{ Id = -5; Nome = $nome; ModelliRimasti = $false; Modo = 'attiva'; PiccoGB = 6.5; Inizio = (Get-Date).AddMinutes(-30) } }
+function Foto([array]$righe) { $f = @{}; foreach ($r in $righe) { $f[$r[0]] = [pscustomobject]@{ Id = $r[0]; Padre = $r[1]; Nome = $r[2]; Percorso = $r[3]; Secondi = $r[4] } }; $f }
+
+try {
+    'File'
+    Prova 'gli script sono UTF-8 con BOM e senza errori di sintassi' {
+        foreach ($f in Get-ChildItem "$qui\*.ps1") {
+            $b = [IO.File]::ReadAllBytes($f.FullName); Vero ($b[0] -eq 0xEF -and $b[1] -eq 0xBB) "$($f.Name) senza BOM"
+            $e = $null; [void][Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e); Uguale $e.Count 0 $f.Name
+        }
+    }
+
+    'Configurazione'
+    Prova 'il file di esempio è valido' { Uguale (Leggi-Config "$qui\config.esempio.json").modo 'attiva' }
+    Prova 'senza file valgono i valori di base' { Uguale (Leggi-Config "$tmp\non-esiste.json").intervalloSecondi 10 }
+    Prova 'i valori scelti si uniscono a quelli di base' {
+        Set-Content "$tmp\c.json" '{"modo":"osserva","escludi":["uno"],"memoriaVideo":{"giochi":{"doom":7.5}},"bilanciamento":{"attivo":false}}'
+        $c = Leggi-Config "$tmp\c.json"; Uguale $c.modo 'osserva'; Uguale $c.escludi.Count 1; Uguale $c.memoriaVideo.giochi.doom 7.5; Uguale $c.memoriaVideo.margineGB 1; Uguale $c.bilanciamento.attivo $false
+    }
+    Prova 'una voce sbagliata viene spiegata' {
+        Set-Content "$tmp\c.json" '{"mod":"attiva"}'; Errore { Leggi-Config "$tmp\c.json" } "voce sconosciuta 'mod'"
+        Set-Content "$tmp\c.json" '{"modo":"turbo"}'; Errore { Leggi-Config "$tmp\c.json" } 'deve essere attiva, osserva o alterna'
+        Set-Content "$tmp\c.json" '{"sogliaNoti":"tanto"}'; Errore { Leggi-Config "$tmp\c.json" } 'deve essere un numero'
+        Set-Content "$tmp\c.json" '{"comfyui":"no"}'; Errore { Leggi-Config "$tmp\c.json" } 'deve essere un blocco'
+    }
+
+    Prova 'il menu cambia solo il modo, il resto del file resta uguale' {
+        Copy-Item "$qui\config.esempio.json" "$tmp\m.json"; Scrivi-Modo "$tmp\m.json" 'osserva'; Uguale (Leggi-Config "$tmp\m.json").modo 'osserva'
+        Uguale ([IO.File]::ReadAllText("$tmp\m.json").Replace('"osserva"', '"attiva"')) ([IO.File]::ReadAllText("$qui\config.esempio.json")) 'resto del file'
+        Set-Content "$tmp\m.json" '{"sogliaNoti":12}'; Scrivi-Modo "$tmp\m.json" 'alterna'; $c = Leggi-Config "$tmp\m.json"; Uguale $c.modo 'alterna'; Uguale $c.sogliaNoti 12
+    }
+
+    'Riconoscimento'
+    Prova 'riconosce le cartelle di giochi ed esclude gli strumenti' {
+        Uguale (Percorso-Gioco 'F:\Libreria\steamapps\common\Doom\doom.exe') $true
+        Uguale (Percorso-Gioco 'C:\XboxGames\Forza\Content\forza.exe') $true
+        Uguale (Percorso-Gioco 'C:\Steam\steamapps\common\wallpaper_engine\wallpaper64.exe') $false
+        Uguale (Percorso-Gioco 'C:\XboxGames\Forza\GameLauncher.exe') $false
+        Uguale (Percorso-Gioco 'C:\Programmi\foto.exe') $false; Uguale (Percorso-Gioco $null) $false
+    }
+
+    'Memoria video'
+    $mod = @([pscustomobject]@{ Nome = 'piccolo'; GB = 2 }, [pscustomobject]@{ Nome = 'grande'; GB = 7 })
+    Prova 'senza dati sul gioco toglie tutti i modelli' { Uguale (@(Scegli-Modelli $mod 12 10 $null 1).Nome -join ',') 'piccolo,grande' }
+    Prova 'toglie solo il più grande se basta' { Uguale (@(Scegli-Modelli $mod 12 9.5 6 1).Nome -join ',') 'grande' }
+    Prova 'non toglie niente se il gioco ci sta già' { Uguale @(Scegli-Modelli $mod 24 9.5 6 1).Count 0 }
+    Prova 'toglie tutto se non basta comunque' { Uguale @(Scegli-Modelli $mod 12 10 20 1).Count 2 }
+    Prova 'impara quanto serve a un gioco dopo due partite' {
+        Uguale (Serve-Al-Gioco 'doom') ''; Impara-Memoria (Finto-Gioco 'doom'); Uguale (Serve-Al-Gioco 'doom') ''
+        $g = Finto-Gioco 'doom'; $g.PiccoGB = 7.2; Impara-Memoria $g; Uguale (Serve-Al-Gioco 'doom') 7.2
+        $g.ModelliRimasti = $true; $g.PiccoGB = 11; Impara-Memoria $g; Uguale (Serve-Al-Gioco 'doom') 7.2 'non deve imparare con modelli rimasti'
+    }
+    Prova 'Ollama: chiede di togliere ogni modello caricato' {
+        $s = Finto-Server @{ '/api/ps' = '{"models":[{"name":"a:1b","size_vram":2147483648},{"name":"b:7b","size_vram":7516192768}]}' }
+        $Cfg.ollama.indirizzo = "http://127.0.0.1:$($s.Porta)"; Svuota-Ollama (Finto-Gioco)
+        $v = @($s.Visto | Where-Object { $_ -like '/api/generate*' }); Uguale $v.Count 2; Vero ($v[0] -match '"keep_alive":\s*0' -and "$v" -match 'a:1b' -and "$v" -match 'b:7b') "$v"; $s.Ascolto.Stop()
+    }
+    Prova 'Ollama spento: una riga sola nel registro' {
+        $script:OllamaMuto = $false; $Cfg.ollama.indirizzo = 'http://127.0.0.1:9'; Svuota-Ollama (Finto-Gioco); Svuota-Ollama (Finto-Gioco)
+        Uguale @(Get-Content $FileLog -Encoding UTF8 | Where-Object { $_ -like '*Ollama: spento*' }).Count 1
+    }
+    Prova 'ComfyUI libero: libera la memoria una volta sola' {
+        $s = Finto-Server @{ '/queue' = '{"queue_running":[],"queue_pending":[]}' }; $Cfg.comfyui.porta = $s.Porta; $script:ComfyLiberato = $false; Svuota-ComfyUI; Svuota-ComfyUI
+        Uguale @($s.Visto | Where-Object { $_ -like '/free*unload_models*' }).Count 1; $s.Ascolto.Stop()
+    }
+    Prova 'ComfyUI al lavoro: non lo disturba' {
+        $s = Finto-Server @{ '/queue' = '{"queue_running":[[1,"x"]],"queue_pending":[]}' }; $Cfg.comfyui.porta = $s.Porta; $script:ComfyLiberato = $false; Svuota-ComfyUI
+        Uguale @($s.Visto | Where-Object { $_ -like '/free*' }).Count 0; $s.Ascolto.Stop()
+    }
+    Prova 'ComfyUI «chiudi»: mai un programma con un altro percorso' {
+        $s = Finto-Server @{ '/queue' = '{"queue_running":[],"queue_pending":[]}' }; $Cfg.comfyui.porta = $s.Porta; $Cfg.comfyui.azione = 'chiudi'; $Cfg.comfyui.percorso = 'C:\ComfyUI\*'; $script:ComfyLiberato = $false
+        Svuota-ComfyUI; $s.Ascolto.Stop(); Vero (Get-Content $FileLog -Encoding UTF8 | Where-Object { $_ -like '*NON chiuso*' }) 'manca la riga nel registro'
+    }
+
+    'Processore'
+    $gx = [pscustomobject]@{ Id = 10 }; $cb = @{ cpuTotaleMinima = 50; coreMinimi = 0.5; proteggi = @('mio*') }
+    $a = Foto @(@(10, 1, 'gioco', 'C:\G\gioco.exe', 0), @(20, 1, 'zip', 'C:\z.exe', 0), @(30, 10, 'figlio', 'C:\x.exe', 0), @(40, 1, 'discord', 'C:\d.exe', 0), @(50, 1, 'aiuto', 'C:\G\bin\aiuto.exe', 0), @(60, 1, 'miotool', 'C:\m.exe', 0), @(70, 1, 'calmo', 'C:\c.exe', 0))
+    $b = Foto @(@(10, 1, 'gioco', 'C:\G\gioco.exe', 40), @(20, 1, 'zip', 'C:\z.exe', 20), @(30, 10, 'figlio', 'C:\x.exe', 10), @(40, 1, 'discord', 'C:\d.exe', 10), @(50, 1, 'aiuto', 'C:\G\bin\aiuto.exe', 10), @(60, 1, 'miotool', 'C:\m.exe', 10), @(70, 1, 'calmo', 'C:\c.exe', 1))
+    Prova 'frena solo chi disturba: non il gioco, la sua famiglia e i protetti' { Uguale (@(Scegli-Disturbatori $a $b 10 16 $gx $cb).Nome -join ',') 'zip' }
+    Prova 'processore scarico: non tocca nessuno' { Uguale @(Scegli-Disturbatori $a $b 10 64 $gx $cb).Count 0 }
+    Prova 'tanti processi piccoli dello stesso programma contano insieme' {
+        $a2 = $a.Clone(); $b2 = $b.Clone(); foreach ($i in 101..104) { $a2[$i] = [pscustomobject]@{ Id = $i; Padre = 1; Nome = 'cc'; Percorso = 'C:\cc.exe'; Secondi = 0 }; $b2[$i] = [pscustomobject]@{ Id = $i; Padre = 1; Nome = 'cc'; Percorso = 'C:\cc.exe'; Secondi = 2 } }
+        $r = @(Scegli-Disturbatori $a2 $b2 10 16 $gx $cb | Where-Object Nome -eq 'cc'); Uguale $r.Count 1; Uguale $r[0].Ids.Count 4; Uguale ([math]::Round($r[0].Core * 10)) 8
+    }
+    Prova 'le priorità cambiano e tornano com''erano' {
+        $p = Start-Process ping.exe '-n 60 127.0.0.1' -WindowStyle Hidden -PassThru
+        try {
+            Salva-Stato @{ contenitori = @(); priorita = @() }
+            Uguale (Cambia-Priorita $p.Id 'altro-nome' 'BelowNormal') $false; Uguale (Cambia-Priorita $p.Id $p.ProcessName 'BelowNormal') $true
+            Uguale (Get-Process -Id $p.Id).PriorityClass 'BelowNormal'; Uguale @((Leggi-Stato).priorita).Count 1
+            Rimetti-Priorita; Uguale (Get-Process -Id $p.Id).PriorityClass 'Normal'; Uguale @((Leggi-Stato).priorita).Count 0
+        } finally { Stop-Process -Id $p.Id; Remove-Item $FileStato }
+    }
+
+    Prova 'elenchi vuoti nella configurazione: nessun errore' { $Cfg.rallentaSempre = @(); Rallenta-Fissi; Alleggerisci-Ram; Ferma-Contenitori }
+
+    'Fotogrammi e rapporto'
+    Prova 'FPS, 1% low e scatti giusti su dati noti' {
+        $r = @('Application,SwapChainAddress,MsBetweenPresents') + @(1..990 | ForEach-Object { 'g.exe,0x1,10.0' }) + @(1..10 | ForEach-Object { 'g.exe,0x1,50.0' }) + @(1..5 | ForEach-Object { 'g.exe,0x2,500' }) + 'g.exe,0x1,NA', 'g.exe,0x1'
+        Set-Content "$tmp\f.csv" $r; $f = @(Leggi-Fotogrammi "$tmp\f.csv"); Uguale $f.Count 1000; $c = Conti-Fotogrammi $f
+        Uguale ([math]::Round($c.Fps, 1).ToString([cultureinfo]::InvariantCulture)) '96.2'; Uguale $c.Low1 20; Uguale $c.PeggioreMs 50; Vero ([math]::Abs($c.ScattiAlMinuto - 57.69) -lt 0.02) $c.ScattiAlMinuto
+    }
+    Prova 'troppo pochi fotogrammi: nessun numero inventato' { Uguale (Conti-Fotogrammi @(10, 10, 10)) ''; Uguale (Conti-Fotogrammi @()) '' }
+    $riga = { param($g, $m, $l) [pscustomobject]@{ Inizio = '2026-01-01 21:00'; Gioco = $g; Modo = $m; Minuti = '30'; FpsMedi = '100'; Fps1Low = "$l"; ScattiAlMinuto = '1' } }
+    Prova 'il confronto non promette più di quello che i dati dicono' {
+        $x = @(70, 72, 74 | ForEach-Object { & $riga 'A' 'attiva' $_ }) + @(50, '52,5', 55 | ForEach-Object { & $riga 'A' 'osserva' $_ }) + @(70, 72, 60 | ForEach-Object { & $riga 'B' 'attiva' $_ }) + @(65, 66, 67 | ForEach-Object { & $riga 'B' 'osserva' $_ }) + @(& $riga 'C' 'attiva' 80)
+        $e = @{}; Confronta-Partite $x | ForEach-Object { $e[$_.Gioco] = $_ }
+        Uguale $e.A.Esito 'meglio in tutte le partite'; Uguale ([math]::Round($e.A.Differenza)) 37; Uguale $e.B.Esito 'nessuna differenza chiara'; Vero ($e.C.Esito -like 'servono 3 partite*') $e.C.Esito
+    }
+    Prova 'la pagina del rapporto rende innocui i nomi strani' {
+        & $riga '<script>x</script>' 'attiva' 80 | Export-Csv "$tmp\r.csv" -Delimiter ';' -NoTypeInformation -Encoding UTF8
+        $h = [IO.File]::ReadAllText((Crea-Rapporto "$tmp\r.csv" "$tmp\r.html")); Vero ($h -notmatch '<script>') 'nome non protetto'; Vero ($h -match '&lt;script&gt;') 'nome mancante'
+    }
+    Prova '«alterna» cambia modo a ogni partita dello stesso gioco' {
+        $Cfg.modo = 'alterna'; Uguale (Scegli-Modo 'A') 'attiva'
+        & $riga 'A' 'attiva' 80 | Export-Csv $FilePartite -Delimiter ';' -NoTypeInformation -Encoding UTF8; Uguale (Scegli-Modo 'A') 'osserva'; Uguale (Scegli-Modo 'B') 'attiva'; Remove-Item $FilePartite; $Cfg.modo = 'attiva'
+    }
+
+    'Installazione'
+    Prova 'installa e disinstalla in una cartella finta, tenendo la configurazione' {
+        [void](New-Item -ItemType Directory "$tmp\avvio"); & "$qui\installa.ps1" -Dati "$tmp\inst" -Avvio "$tmp\avvio" -NonAvviare | Out-Null
+        Vero (Test-Path "$tmp\avvio\Modalita Gioco AI.lnk") 'manca il collegamento'; Set-Content "$tmp\inst\config.json" '{"modo":"osserva"}'
+        & "$qui\installa.ps1" -Dati "$tmp\inst" -Avvio "$tmp\avvio" -NonAvviare | Out-Null; Uguale (Leggi-Config "$tmp\inst\config.json").modo 'osserva'
+        & "$qui\disinstalla.ps1" -Avvio "$tmp\avvio" | Out-Null; Uguale (Test-Path "$tmp\avvio\Modalita Gioco AI.lnk") $false 'collegamento'; Vero (Test-Path "$tmp\inst\config.json") 'configurazione cancellata'
+    }
+
+    if (-not $SenzaGiroCompleto) {
+        'Giro completo con un finto gioco'
+        # Copie di ping con nomi unici, così le prove non scambiano altri programmi per i loro
+        $nomeG = "fintogioco$PID"; $nomeF = "fintofondo$PID"; Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\$nomeG.exe"; Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\$nomeF.exe"
+        $d = "$tmp\giro"; [void](New-Item -ItemType Directory $d)
+        Set-Content "$d\config.json" "{`"intervalloSecondi`":1,`"attesaRipristino`":4,`"notificaFine`":false,`"ollama`":{`"indirizzo`":`"http://127.0.0.1:9`"},`"comfyui`":{`"azione`":`"niente`"},`"rallentaSempre`":[`"$nomeF`"],`"alleggerisciRam`":[`"$nomeF`"],`"potenza`":{`"controlla`":false}}"
+        $avvia = { Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File `"$qui\modalita-gioco.ps1`" -Prova $nomeG -Dati `"$d`"" -WindowStyle Hidden -PassThru }
+        $fondo = Start-Process "$tmp\$nomeF.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru
+        $reg = { Get-Content "$d\game-watch.log" -Encoding UTF8 -ErrorAction SilentlyContinue }
+        $classe = { "$((Get-Process -Id $fondo.Id).PriorityClass)" }
+        $w = $null; $g = $null
+        try {
+            Prova 'entra in gioco, aspetta e ripristina' {
+                $g = Start-Process "$tmp\$nomeG.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; $script:w = & $avvia
+                Aspetta { (& $classe) -eq 'Idle' } 40 'priorità abbassata'; Aspetta { (& $reg) -like '*RAM libera*' } 15 'RAM alleggerita'
+                Stop-Process -Id $g.Id; Aspetta { Test-Path "$d\partite.csv" } 15 'rapporto'
+                Uguale (& $classe) 'Idle' 'durante l''attesa resta tutto fermo:'; Aspetta { -not (Test-Path "$d\in-gioco.flag") } 15 'ripristino'; Uguale (& $classe) 'Normal'
+                $r = @(Import-Csv "$d\partite.csv" -Delimiter ';'); Uguale $r.Count 1; Uguale $r[0].Gioco $nomeG; Uguale $r[0].Modo 'attiva'
+            }
+            Prova 'gioco riavviato subito: non ripristina a metà' {
+                $n = @((& $reg) -like '*Ripristino completato*').Count
+                $g = Start-Process "$tmp\$nomeG.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Aspetta { (& $classe) -eq 'Idle' } 15 'secondo ingresso'; Start-Sleep 1
+                Stop-Process -Id $g.Id; Aspetta { @(Import-Csv "$d\partite.csv" -Delimiter ';').Count -eq 2 } 15 'secondo rapporto'
+                $script:g = Start-Process "$tmp\$nomeG.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Aspetta { @((& $reg) -like '*GIOCO rilevato*').Count -eq 3 } 10 'terzo ingresso'
+                Start-Sleep 5; Uguale @((& $reg) -like '*Ripristino completato*').Count $n; Uguale (& $classe) 'Idle'
+            }
+            Prova 'programma interrotto a metà gioco: al riavvio rimette a posto' {
+                Stop-Process -Id $script:w.Id -Force; Stop-Process -Id $script:g.Id; Vero (Test-Path "$d\in-gioco.flag") 'manca lo stato su disco'; Uguale (& $classe) 'Idle'
+                $script:w = & $avvia; Aspetta { -not (Test-Path "$d\in-gioco.flag") } 40 'ripristino'; Uguale (& $classe) 'Normal'
+            }
+            Prova 'in sola osservazione non tocca niente' {
+                Stop-Process -Id $script:w.Id -Force; (Get-Content "$d\config.json") -replace '^\{', '{"modo":"osserva",' | Set-Content "$d\config.json"; $script:w = & $avvia
+                $script:g = Start-Process "$tmp\$nomeG.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Aspetta { (& $reg) -like '*modo osserva*GIOCO*' -or (& $reg) -like '*GIOCO rilevato*modo osserva*' } 40 'ingresso'; Start-Sleep 3
+                Uguale (& $classe) 'Normal'; Uguale (Test-Path "$d\in-gioco.flag") $false; Stop-Process -Id $script:g.Id; Aspetta { @(Import-Csv "$d\partite.csv" -Delimiter ';' | Where-Object Modo -eq 'osserva').Count -eq 1 } 15 'rapporto'
+            }
+            Prova 'nessun errore nel registro' { $e = @((& $reg) -like '* errore*'); Uguale $e.Count 0 ($e -join ' | ') }
+        } finally { foreach ($p in $script:w, $script:g, $fondo) { if ($p) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }; Get-Process $nomeG -ErrorAction SilentlyContinue | Stop-Process -Force }
+        if ($script:no) { 'Registro del giro:'; & $reg | ForEach-Object { "    $_" } }
+    }
+} finally { Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+"`n$($script:ok) prove riuscite, $($script:no) fallite"
+exit $script:no
