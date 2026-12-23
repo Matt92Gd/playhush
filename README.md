@@ -44,7 +44,13 @@ Una conversione video, un modello AI rimasto in memoria, un limite di FPS diment
 
 **Cosa aspettarti.** Se mentre giochi il PC non sta facendo altro, gli FPS restano gli stessi: nessun programma può darti potenza che la scheda video non ha. La differenza si sente quando qualcosa lavora insieme al gioco. [Qui ci sono le misure](#-quanto-serve-davvero).
 
-## 🆕 Novità della 6.0
+## 🆕 Novità della 6.1
+
+- **Freno più rapido:** se un programma si prende il processore mentre giochi, se ne accorge in pochi secondi invece di circa 30.
+- **Scheda NVIDIA letta dal driver:** meno programmi avviati durante la partita e, con più schede, quella giusta.
+- **Aggiornamenti più sicuri** ed errori interni sempre scritti nel registro.
+
+**Dalla 6.0:**
 
 - **Si installa come ogni altro programma:** menu Start, disinstallazione dalle impostazioni di Windows, niente permessi di amministratore. Oppure si usa senza installarlo.
 - **Guida iniziale:** tre schermate brevi per capire cosa fa e scegliere cosa può fare.

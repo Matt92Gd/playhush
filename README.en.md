@@ -24,7 +24,13 @@ A video conversion, an AI model left in memory, a forgotten FPS limit: these are
 
 **What to expect.** If your PC isn't doing anything else while you play, the FPS stay the same: no program can give you power the graphics card doesn't have. You feel the difference when something is working alongside the game. [Here are the measurements](#-how-much-it-really-helps).
 
-## 🆕 What's new in 6.0
+## 🆕 What's new in 6.1
+
+- **Quicker to react:** if a program grabs the processor while you play, it is noticed in a few seconds instead of about 30.
+- **NVIDIA card read from the driver:** fewer programs started during a match and, with several cards, the right one.
+- **Safer updates**, and internal errors always written to the log.
+
+**Since 6.0:**
 
 - **Installs like any other program:** Start menu, uninstall from Windows settings, no administrator rights. Or use it without installing.
 - **Welcome guide:** three short screens to see what it does and choose what it may do.
