@@ -44,11 +44,29 @@ namespace PlayHush
             if (acceso) Collegamento(Avvio, Presente ? Eseguibile : Io, "--nascosto" + ArgomentiDati(dati)); else Via(Avvio);
         }
 
-        // Copia prima accanto e poi scambia: se qualcosa va storto resta la versione di prima
+        // Scrive il file nuovo accanto e poi lo scambia con quello di prima, che resta da parte finché lo scambio non è riuscito.
+        // Se qualcosa va storto, anche a metà, al suo posto torna la versione di prima.
+        public static void Sostituisci(byte[] contenuto, string file)
+        {
+            string nuovo = file + ".nuovo", vecchio = file + ".vecchio";
+            try
+            {
+                using (var s = new FileStream(nuovo, FileMode.Create, FileAccess.Write)) { s.Write(contenuto, 0, contenuto.Length); s.Flush(true); }   // davvero sul disco, non solo in memoria
+                if (File.Exists(file)) File.Replace(nuovo, file, vecchio, true); else File.Move(nuovo, file);
+            }
+            catch
+            {
+                if (!File.Exists(file) && File.Exists(vecchio)) File.Move(vecchio, file);
+                Pulisci(nuovo); throw;
+            }
+            Pulisci(vecchio);
+        }
+        static void Pulisci(string file) { try { Via(file); } catch (IOException) { } catch (UnauthorizedAccessException) { } }   // ancora in uso: si toglie la prossima volta
+
         public static void Installa(string dati)
         {
-            Directory.CreateDirectory(Cartella); string nuovo = Eseguibile + ".nuovo";
-            if (!Qui) { File.WriteAllBytes(nuovo, File.ReadAllBytes(Io)); File.Delete(Eseguibile); File.Move(nuovo, Eseguibile); }
+            Directory.CreateDirectory(Cartella);
+            if (!Qui) Sostituisci(File.ReadAllBytes(Io), Eseguibile);
             Collegamento(Menu, Eseguibile, ArgomentiDati(dati).Trim());
             if (File.Exists(Avvio)) ImpostaAvvio(true, dati);
             using (var k = Registry.CurrentUser.CreateSubKey(Chiave))
@@ -63,7 +81,7 @@ namespace PlayHush
         // Toglie solo ciò che ha messo il programma, file per file. Impostazioni e partite restano, se non si chiede altro.
         public static void Togli(string dati, bool ancheDati)
         {
-            Via(Menu); Via(Avvio); Registry.CurrentUser.DeleteSubKeyTree(Chiave, false);
+            Via(Menu); Via(Avvio); Pulisci(Eseguibile + ".nuovo"); Pulisci(Eseguibile + ".vecchio"); Registry.CurrentUser.DeleteSubKeyTree(Chiave, false);
             var via = new List<string> { Strumenti.PresentMon, Strumenti.Licenza };
             if (ancheDati) via.AddRange(new[] { "config.json", "partite.csv", "memoria-giochi.json", "nvidia-prima.json", "game-watch.log", "game-watch.log.vecchio" });
             if (Directory.Exists(dati))

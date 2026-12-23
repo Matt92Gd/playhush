@@ -10,7 +10,7 @@ Programma per Windows: un solo `.exe` in C# (finestra WPF) che contiene il motor
 - `motore.ps1`: tutte le funzioni, versione e valori di base (`Config-Base`). Non fa niente da solo, così le prove possono caricarlo.
 - `ciclo.ps1`: ciclo principale, dati per la finestra e ordini che arrivano da lei.
 - `src/Programma.cs`: avvio, copia unica, motore in un thread separato. `Ponte` è l'unico contatto tra motore e finestra.
-- `src/Finestra.xaml`, `src/Finestra.cs`: aspetto e comportamento. `src/Sensori.cs`: letture leggere. `src/Nvidia.cs`: impostazioni globali del driver. `src/Icona.cs`: icona disegnata dal codice. `src/Esempio.cs`: dati inventati.
+- `src/Finestra.xaml`, `src/Finestra.cs`: aspetto e comportamento. `src/Sensori.cs`: letture leggere. `src/Scheda.cs`: scheda NVIDIA letta dal driver (NVML), per finestra e motore. `src/Nvidia.cs`: impostazioni globali del driver. `src/Icona.cs`: icona disegnata dal codice. `src/Esempio.cs`: dati inventati.
 - `src/Installazione.cs`: installa, aggiorna e toglie il programma; estrae PresentMon; permesso per gli FPS. `src/Lingua.cs`, `src/Inglese.txt`: traduzione. `terzi/`: PresentMon ufficiale e la sua licenza, che deve sempre viaggiare con lui.
 - `compila.ps1`: crea `PlayHush.exe` (non va nella repository).
 - `NOVITA.md`: una sezione `## versione` per ogni release. `.github/workflows/release.yml`: caricando il tag `vX.Y.Z` fa prove, exe, attestazione e release con quelle note. Caricare il tag significa pubblicare: solo con l'ok di chi gestisce il progetto.
@@ -35,6 +35,8 @@ Programma per Windows: un solo `.exe` in C# (finestra WPF) che contiene il motor
 - La diagnosi si calcola a partita finita o sul campione già letto: niente letture in più mentre si gioca.
 - I programmi si chiudono solo con le buone (`src/Chiusura.cs`): niente chiusura forzata. Chi ha ancora una finestra aperta dopo la X sta chiedendo qualcosa, quindi resta. I comandi da terminale non si toccano.
 - Niente «trucchi» senza una misura che li giustifichi (pulizia della standby list, timer, core assegnati al gioco, priorità alta al gioco).
+- La scheda NVIDIA si legge solo da `Schede.Leggi` (`Stato-Scheda` nel motore): stessa scheda e stessi numeri ovunque. `nvidia-smi` è il ripiego. La memoria usata è quella della v2 di NVML, senza la parte riservata: decide se togliere i modelli AI.
+- `ciclo.ps1` finisce solo quando si chiude il programma: gli errori del motore si leggono mentre arrivano (`Ascolta`), mai dopo `Invoke`.
 - **Lingue:** il codice ragiona e confronta in italiano; `Lingua.T` traduce solo quando un testo si mostra o si scrive nel registro. Ogni testo nuovo va anche in `src/Inglese.txt`: le prove falliscono se manca. Nomi delle colonne, codici e voci di configurazione non si traducono.
 - **Amministratore solo in un punto:** `--permesso-fps`, su richiesta di chi usa il programma, e aggiunge un utente al gruppo S-1-5-32-559. Niente altro va lì dentro.
 - **Disinstallando** si cancellano solo i file del programma, per nome. Mai cartelle intere: può esserci roba di altri.

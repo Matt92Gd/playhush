@@ -1,7 +1,7 @@
 ﻿# PlayHush: funzioni. Questo file non fa niente da solo: lo caricano il programma (con ciclo.ps1) e prove.ps1.
 # Regola fissa: il processo del gioco non viene MAI aperto né modificato. ID, nome, percorso e tempi si leggono da Windows (WMI).
 
-$Versione = '6.0.0'
+$Versione = '6.1.0'
 
 # ---------- Configurazione ----------
 
@@ -170,12 +170,21 @@ function Cerca-Gioco($uso) {
 
 # ---------- Stato della scheda video ----------
 
+# Dalla libreria del driver, con lo stesso calcolo della finestra. Niente se non risponde o se manca un valore che serve qui.
+function Scheda-Nvml { if ('PlayHush.Schede' -as [type]) { $s = [PlayHush.Schede]::Leggi(); if ($s -and $s.Completa) { $s } } }
 function Stato-Scheda {
-    $r = Comando 'nvidia-smi' '--query-gpu=power.draw,power.limit,power.default_limit,temperature.gpu,memory.used,memory.total,utilization.gpu,name --format=csv,noheader,nounits'
+    $n = Scheda-Nvml
+    if ($n) { return [pscustomobject]@{ Watt = [math]::Round($n.Watt, 2); Limite = [math]::Round($n.Limite, 2); LimiteFabbrica = [math]::Round($n.LimiteFabbrica, 2); Gradi = $n.Gradi; UsataGB = [math]::Round($n.UsataGB, 2); TotaleGB = [math]::Round($n.TotaleGB, 2); Uso = $n.Uso; Nome = $n.Nome; Codice = $n.Codice; Bus = $n.Bus } }
+    # Ripiego: nvidia-smi, scegliendo la scheda con la stessa regola
+    $r = Comando 'nvidia-smi' '--query-gpu=power.draw,power.limit,power.default_limit,temperature.gpu,memory.used,memory.total,utilization.gpu,name,display_active,pci.device_id,pci.bus_id --format=csv,noheader,nounits'
     if ($Codice -ne 0 -or -not $r) { return $null }
-    $c = "$(@($r)[0])".Split(',')
-    try { $v = @($c[0..6] | ForEach-Object { [double]::Parse($_.Trim(), [cultureinfo]::InvariantCulture) }) } catch { return $null }
-    [pscustomobject]@{ Watt = $v[0]; Limite = $v[1]; LimiteFabbrica = $v[2]; Gradi = $v[3]; UsataGB = [math]::Round($v[4] / 1024, 2); TotaleGB = [math]::Round($v[5] / 1024, 2); Uso = $v[6]; Nome = $c[7].Trim() }
+    $i = 0
+    $tutte = foreach ($riga in $r) {
+        $c = @("$riga".Split(',') | ForEach-Object { $_.Trim() }); $i++
+        try { $v = @($c[0..6] | ForEach-Object { [double]::Parse($_, [cultureinfo]::InvariantCulture) }) } catch { continue }
+        [pscustomobject]@{ Watt = $v[0]; Limite = $v[1]; LimiteFabbrica = $v[2]; Gradi = $v[3]; UsataGB = [math]::Round($v[4] / 1024, 2); TotaleGB = [math]::Round($v[5] / 1024, 2); Uso = $v[6]; Nome = $c[7]; Codice = $c[9]; Bus = $c[10]; Schermo = $c[8] -eq 'Enabled'; Indice = $i }
+    }
+    $tutte | Sort-Object @{ Expression = 'Schermo'; Descending = $true }, @{ Expression = 'TotaleGB'; Descending = $true }, Indice | Select-Object -First 1
 }
 
 function Memoria-Video-Gioco($id) {
@@ -240,14 +249,14 @@ function Cartella-Afterburner {
 }
 
 # Attivo = $true / $false, oppure $null se non si può sapere
-function Stato-Profilo {
+function Stato-Profilo($scheda) {
     $n = [int]$Cfg.potenza.profiloAfterburner
     $r = @{ Numero = $n; Attivo = $null; Avvio = $false; Testo = '' }
     if (-not $n) { $r.Testo = 'Nessun profilo scelto'; return $r }
     $vivo = Leggi-Afterburner
     if (-not $vivo) { $r.Attivo = $false; $r.Testo = 'MSI Afterburner è chiuso'; return $r }
     $dir = Cartella-Afterburner
-    $id = "$(@(Comando 'nvidia-smi' '--query-gpu=pci.device_id --format=csv,noheader')[0])".Trim()   # 0x278310DE
+    $id = if ($scheda.Codice) { $scheda.Codice } else { "$(@(Comando 'nvidia-smi' '--query-gpu=pci.device_id --format=csv,noheader')[0])".Trim() }   # 0x278310DE
     $filtro = if ($id -match '^0x(\w{4})(\w{4})$') { "VEN_$($Matches[2])&DEV_$($Matches[1])*.cfg" } else { 'VEN_*.cfg' }
     foreach ($f in $(if ($dir) { Get-ChildItem -LiteralPath "$dir\Profiles" -Filter $filtro -ErrorAction SilentlyContinue | Where-Object Extension -eq '.cfg' })) {
         $testo = [IO.File]::ReadAllText($f.FullName); $p = Sezione-Ini $testo "Profile$n"
@@ -266,7 +275,7 @@ function Stato-Profilo {
 # Riavviare l'attività pianificata di Afterburner riapplica le impostazioni di avvio senza chiedere permessi.
 function Controlla-Potenza {
     if (-not $Cfg.potenza.controlla) { return }
-    $s = Stato-Scheda; $p = Stato-Profilo
+    $s = Stato-Scheda; $p = Stato-Profilo $s
     $minimo = if ($s) { Watt-Minimi $s } else { 0 }
     $watt = if ($s) { ", limite $($s.Limite) W" }
     $bene = (-not $s -or $s.Limite -ge $minimo) -and $p.Attivo -ne $false
@@ -277,7 +286,7 @@ function Controlla-Potenza {
             try {
                 Stop-ScheduledTask -TaskName $att -ErrorAction Stop; Start-Sleep -Seconds 2
                 Start-ScheduledTask -TaskName $att -ErrorAction Stop; Start-Sleep -Seconds 8
-                $s = Stato-Scheda; $p = Stato-Profilo; $watt = if ($s) { ", limite $($s.Limite) W" }
+                $s = Stato-Scheda; $p = Stato-Profilo $s; $watt = if ($s) { ", limite $($s.Limite) W" }
                 $bene = (-not $s -or $s.Limite -ge $minimo) -and $p.Attivo -ne $false
                 if ($bene) { Scrivi '  Afterburner riavviato: impostazioni riapplicate' }
             } catch { Scrivi "  Afterburner non riavviato: $($_.Exception.Message)" }
@@ -1320,12 +1329,12 @@ function Controlli-PC {
     $ultima = if (Test-Path -LiteralPath $FilePartite) { Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8 | Where-Object { $_.Presentazione } | Select-Object -Last 1 }
     Avvisi-Schermo $hz $nv (Mpo-Spento) (Limite-RivaTuner) $ultima
     if ($s) {
-        $m = Watt-Minimi $s; $p = Stato-Profilo
+        $m = Watt-Minimi $s; $p = Stato-Profilo $s; $questa = if ($s.Bus) { "-i $($s.Bus) " }
         & $e 'Potenza della scheda video' $(if ($s.Limite -ge $m) { 'ok' } else { 'attenzione' }) "Limite $($s.Limite) W, valore di fabbrica $($s.LimiteFabbrica) W."
         & $e 'Profilo di MSI Afterburner' $(if (-not $p.Numero) { 'info' } elseif ($p.Attivo) { 'ok' } else { 'attenzione' }) $(if ($p.Numero) { "$($p.Testo)." } else { 'Se ne usi uno, sceglilo nelle Impostazioni: verrà controllato a ogni partita.' })
-        $q = "$(Comando 'nvidia-smi' '--query-gpu=pcie.link.width.current,pcie.link.width.max --format=csv,noheader,nounits' | Select-Object -First 1)".Split(',')
+        $q = "$(Comando 'nvidia-smi' "$questa--query-gpu=pcie.link.width.current,pcie.link.width.max --format=csv,noheader,nounits" | Select-Object -First 1)".Split(',')
         if ($q.Count -eq 2) { if ([int]$q[0] -lt [int]$q[1]) { & $e 'Collegamento PCIe' 'attenzione' "La scheda usa $([int]$q[0]) linee su $([int]$q[1]): controlla che sia ben inserita nello slot principale." } else { & $e 'Collegamento PCIe' 'ok' "La scheda usa tutte le $([int]$q[1]) linee." } }
-        $bar = [regex]::Match("$(Comando 'nvidia-smi' '-q -d MEMORY')", 'BAR1 Memory Usage\s+Total\s+:\s+(\d+)')
+        $bar = [regex]::Match("$(Comando 'nvidia-smi' "$questa-q -d MEMORY")", 'BAR1 Memory Usage\s+Total\s+:\s+(\d+)')
         if ($bar.Success) { if ([int]$bar.Groups[1].Value / 1024 -ge $s.TotaleGB * 0.9) { & $e 'Resizable BAR' 'ok' 'Attivo: il processore vede tutta la memoria video.' } else { & $e 'Resizable BAR' 'attenzione' 'Non attivo: si abilita dal BIOS (Above 4G Decoding e Resizable BAR).' } }
     }
     $r = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue)

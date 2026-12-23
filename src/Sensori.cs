@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Management;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace PlayHush
 {
@@ -15,49 +14,19 @@ namespace PlayHush
     // Letture leggere per la finestra: libreria NVIDIA e funzioni di Windows, senza avviare programmi.
     public class Sensori
     {
-        [StructLayout(LayoutKind.Sequential)] struct Uso { public uint Gpu, Mem; }
-        [StructLayout(LayoutKind.Sequential)] struct Memoria { public ulong Totale, Libera, Usata; }
         [StructLayout(LayoutKind.Sequential)] class Ram { public uint Lunghezza = 64, Carico; public ulong Totale, Libera, A, B, C, D, E; }
-        const CallingConvention C = CallingConvention.Cdecl;
-        [DllImport("nvml.dll", CallingConvention = C)] static extern int nvmlInit_v2();
-        [DllImport("nvml.dll", CallingConvention = C)] static extern int nvmlDeviceGetHandleByIndex_v2(uint i, out IntPtr h);
-        [DllImport("nvml.dll", CallingConvention = C, CharSet = CharSet.Ansi)] static extern int nvmlDeviceGetName(IntPtr h, StringBuilder n, uint l);
-        [DllImport("nvml.dll", CallingConvention = C)] static extern int nvmlDeviceGetUtilizationRates(IntPtr h, out Uso u);
-        [DllImport("nvml.dll", CallingConvention = C)] static extern int nvmlDeviceGetMemoryInfo(IntPtr h, out Memoria m);
-        [DllImport("nvml.dll", CallingConvention = C)] static extern int nvmlDeviceGetTemperature(IntPtr h, int tipo, out uint t);
-        [DllImport("nvml.dll", CallingConvention = C)] static extern int nvmlDeviceGetPowerUsage(IntPtr h, out uint mw);
-        [DllImport("nvml.dll", CallingConvention = C)] static extern int nvmlDeviceGetEnforcedPowerLimit(IntPtr h, out uint mw);
-        [DllImport("nvml.dll", CallingConvention = C)] static extern int nvmlDeviceGetClockInfo(IntPtr h, int tipo, out uint mhz);
         [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
         [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx([In, Out] Ram r);
 
-        IntPtr scheda; string nome = ""; long idle0, tot0;
-
-        public Sensori()
-        {
-            try
-            {
-                if (nvmlInit_v2() == 0 && nvmlDeviceGetHandleByIndex_v2(0, out scheda) == 0)
-                {
-                    var n = new StringBuilder(96); nvmlDeviceGetName(scheda, n, 96); nome = n.ToString().Replace("NVIDIA ", "");
-                }
-            }
-            catch (Exception) { scheda = IntPtr.Zero; }   // niente driver NVIDIA
-        }
+        long idle0, tot0;
 
         public Lettura Leggi()
         {
-            var l = new Lettura();
-            if (scheda != IntPtr.Zero)
+            var l = new Lettura(); var s = Schede.Leggi();
+            if (s != null)
             {
-                Uso u; Memoria m; uint t, w, lim, clk;
-                l.Scheda = nvmlDeviceGetMemoryInfo(scheda, out m) == 0; l.Nome = nome;
-                l.VideoUsata = m.Usata / 1073741824.0; l.VideoTotale = m.Totale / 1073741824.0;
-                if (nvmlDeviceGetUtilizationRates(scheda, out u) == 0) l.Gpu = u.Gpu;
-                if (nvmlDeviceGetTemperature(scheda, 0, out t) == 0) l.Gradi = t;
-                if (nvmlDeviceGetPowerUsage(scheda, out w) == 0) l.Watt = w / 1000.0;
-                if (nvmlDeviceGetEnforcedPowerLimit(scheda, out lim) == 0) l.Limite = lim / 1000.0;
-                if (nvmlDeviceGetClockInfo(scheda, 0, out clk) == 0) l.Clock = clk;
+                l.Scheda = true; l.Nome = s.Nome.Replace("NVIDIA ", ""); l.VideoUsata = s.UsataGB; l.VideoTotale = s.TotaleGB;
+                l.Gpu = s.Uso; l.Gradi = s.Gradi; l.Watt = s.Watt; l.Limite = s.Limite; l.Clock = s.Clock;
             }
             long idle, kernel, user;
             if (GetSystemTimes(out idle, out kernel, out user))

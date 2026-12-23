@@ -4,6 +4,7 @@ using System.IO;
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows;
 
@@ -169,7 +170,21 @@ namespace PlayHush
         public static void Annota(Opzioni o, string testo)
         {
             if (o.Demo) { Console.Error.WriteLine(testo); return; }
-            try { File.AppendAllText(Path.Combine(o.Dati, "game-watch.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " errore " + testo + "\r\n"); } catch (IOException) { }
+            try { File.AppendAllText(Path.Combine(o.Dati, "game-watch.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + Lingua.T("errore " + testo) + "\r\n"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+
+        // Il ciclo del motore finisce solo quando si chiude il programma: gli errori si annotano appena arrivano, non dopo. Lo stesso errore una volta sola.
+        public static void Ascolta(PowerShell p, Action<string> annota)
+        {
+            var visti = new HashSet<string>();
+            p.Streams.Error.DataAdded += delegate
+            {
+                foreach (var e in p.Streams.Error.ReadAll())
+                {
+                    string testo = "motore: " + Regex.Replace(e.ToString(), @"\s+", " ").Trim() + " (riga " + (e.InvocationInfo == null ? 0 : e.InvocationInfo.ScriptLineNumber) + ")";
+                    if (visti.Count < 50 && visti.Add(testo)) annota(testo);
+                }
+            };
         }
 
         static void Motore(Ponte ponte, Opzioni o)
@@ -182,7 +197,7 @@ namespace PlayHush
                     r.ApartmentState = ApartmentState.MTA; r.Open();
                     r.SessionStateProxy.SetVariable("Ponte", ponte); r.SessionStateProxy.SetVariable("Dati", o.Dati); r.SessionStateProxy.SetVariable("Prova", o.Prova);
                     foreach (var f in new[] { "motore.ps1", "ciclo.ps1" })
-                        using (var p = PowerShell.Create()) { p.Runspace = r; p.AddScript(Risorsa(f), false); p.Invoke(); }
+                        using (var p = PowerShell.Create()) { p.Runspace = r; p.AddScript(Risorsa(f), false); Ascolta(p, x => Annota(o, x)); p.Invoke(); }
                 }
             }
             catch (Exception e)

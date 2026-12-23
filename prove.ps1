@@ -34,7 +34,23 @@ function Aspetta([scriptblock]$cond, $secondi, $cosa) { $f = (Get-Date).AddSecon
 . "$qui\motore.ps1"
 $Dati = $tmp; $FileLog = "$tmp\log.txt"; $FilePartite = "$tmp\partite.csv"; $FileStato = "$tmp\in-gioco.flag"; $FileMemorie = "$tmp\memoria.json"; $FileNvidia = "$tmp\nvidia-prima.json"; $Prova = ''
 $Cfg = Config-Base; $script:Cartelle = Trova-CartelleGiochi
-if ($Parte -eq 'funzioni') { Add-Type -Path "$qui\src\Nvidia.cs" }
+if ($Parte -eq 'funzioni') {
+    Add-Type -Path "$qui\src\Nvidia.cs"
+    # Finti lettori della memoria video: driver nuovo, driver vecchio senza la v2, v2 che risponde con un errore
+    Add-Type -TypeDefinition ([IO.File]::ReadAllText("$qui\src\Scheda.cs") + @'
+namespace PlayHush { public static class FintaScheda {
+    public static int Volte;
+    static int Nuova(System.IntPtr h, out ulong t, out ulong u) { Volte++; t = 12000; u = 2700; return 0; }
+    static int Manca(System.IntPtr h, out ulong t, out ulong u) { Volte++; throw new System.EntryPointNotFoundException(); }
+    static int Rotta(System.IntPtr h, out ulong t, out ulong u) { Volte++; t = 1; u = 1; return 3; }
+    static int Vecchia(System.IntPtr h, out ulong t, out ulong u) { t = 12000; u = 2985; return 0; }
+    public static string Leggi(string v2, bool ancheV1, int giri) {
+        Volte = 0; bool senza = false, ok = false; ulong t = 0, u = 0;
+        for (int i = 0; i < giri; i++) ok = Schede.Memoria(System.IntPtr.Zero, v2 == "nuova" ? Nuova : v2 == "manca" ? (Schede.LettoreMemoria)Manca : Rotta, ancheV1 ? (Schede.LettoreMemoria)Vecchia : Rotta, ref senza, out t, out u);
+        return ok ? u + " in " + Volte : "niente";
+    } } }
+'@)
+}
 Add-Type -Path "$qui\src\Chiusura.cs"
 
 # Finto server HTTP: risponde con testi fissi e annota le richieste
@@ -93,9 +109,9 @@ try {
     }
 
     'File'
-    Prova 'gli script sono UTF-8 con BOM e senza errori di sintassi' {
+    Prova 'gli script sono UTF-8 con BOM, fine riga di Windows e senza errori di sintassi' {
         foreach ($f in Get-ChildItem "$qui\*.ps1") {
-            $b = [IO.File]::ReadAllBytes($f.FullName); Vero ($b[0] -eq 0xEF -and $b[1] -eq 0xBB) "$($f.Name) senza BOM"
+            $b = [IO.File]::ReadAllBytes($f.FullName); Vero ($b[0] -eq 0xEF -and $b[1] -eq 0xBB) "$($f.Name) senza BOM"; Vero ([IO.File]::ReadAllText($f.FullName) -notmatch '(?<!\r)\n') "$($f.Name): fine riga non di Windows"
             $e = $null; [void][Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e); Uguale $e.Count 0 $f.Name
         }
     }
@@ -469,6 +485,32 @@ try {
         Scrivi-Nota '2026-01-01 21:00|B' ('x' * 300); Uguale @(Import-Csv $FilePartite -Delimiter ';')[1].Nota.Length 120; Errore { Scrivi-Nota 'altro|C' 'x' } 'partita non trovata'; Remove-Item $FilePartite
     }
     Prova 'il nome del gioco si può scrivere a mano' { $Cfg.titoli = @('emulatore = Gioco: il ritorno'); Uguale (Titolo-Gioco 'D:\x\emulatore.exe' 'emulatore') 'Gioco: il ritorno'; Uguale (Titolo-Gioco 'D:\x\altro.exe' 'altro') 'altro'; $Cfg.titoli = @() }
+    Prova 'con più schede NVIDIA sceglie quella dello schermo, poi quella con più memoria' {
+        $S = [PlayHush.Schede]; Uguale $S::Scegli(@($false, $true), @(24, 12)) 1 'schermo'; Uguale $S::Scegli(@($true, $true), @(8, 12)) 1 'memoria'; Uguale $S::Scegli(@($false, $false), @(8, 12)) 1 'senza schermo'
+        Uguale $S::Scegli(@($true, $true), @(12, 12)) 0 'uguali'; Uguale $S::Scegli(@($false, $false), @(-1, 8)) 1 'la prima non risponde'; Uguale $S::Scegli(@(), @()) -1 'nessuna'
+    }
+    Prova 'memoria video: v2, e la v1 se il driver è vecchio' {
+        $F = [PlayHush.FintaScheda]; Uguale $F::Leggi('nuova', $true, 3) '2700 in 3' 'v2'; Uguale $F::Leggi('manca', $true, 3) '2985 in 1' 'senza v2, cercata una volta sola:'
+        Uguale $F::Leggi('rotta', $true, 1) '2985 in 1' 'v2 con errore'; Uguale $F::Leggi('manca', $false, 1) 'niente' 'nessuna delle due'
+    }
+    Prova 'il motore legge dal driver e usa nvidia-smi solo se serve, sulla stessa scheda' {
+        # Le funzioni finte valgono solo qui dentro
+        $script:chiesti = @()
+        function Comando($file, $argomenti) { $script:chiesti += $file; $script:Codice = 0; '30.5, 100.00, 100.00, 40, 1024, 24576, 5, Scheda A, Disabled, 0x111110DE, 00000000:01:00.0'; '[N/A], [N/A], [N/A], 40, 1, 99999, 0, Scheda B, Enabled, 0x222210DE, 00000000:02:00.0'; '120.25, 200.00, 220.00, 60, 6144, 12288, 97, Scheda C, Enabled, 0x333310DE, 00000000:03:00.0' }
+        function Scheda-Nvml { $x = New-Object PlayHush.StatoScheda; $x.Watt = 76.543; $x.Limite = 220; $x.LimiteFabbrica = 220; $x.UsataGB = 2.6361; $x.TotaleGB = 11.9941; $x.Codice = '0x278310DE'; $x }
+        $s = Stato-Scheda; Uguale $s.Watt 76.54; Uguale $s.UsataGB 2.64; Uguale $s.TotaleGB 11.99; Uguale $s.Codice '0x278310DE'; Uguale $script:chiesti.Count 0 'programmi avviati:'
+        function Scheda-Nvml { }
+        $s = Stato-Scheda; Uguale $script:chiesti.Count 1; Uguale $s.Nome 'Scheda C'; Uguale $s.Watt 120.25; Uguale $s.LimiteFabbrica 220; Uguale $s.UsataGB 6; Uguale $s.Bus '00000000:03:00.0'
+        function Comando { $script:Codice = -1 }; Uguale (Stato-Scheda) '' 'senza scheda'
+    }
+    Prova 'sulla scheda vera driver e nvidia-smi danno gli stessi numeri' {
+        $n = Scheda-Nvml   # senza scheda NVIDIA, come su GitHub, non c'è niente da confrontare
+        for ($i = 0; $n -and $i -lt 4; $i++) {
+            $a = Stato-Scheda; $b = & { function Scheda-Nvml { }; Stato-Scheda }; $vicini = [math]::Abs($a.UsataGB - $b.UsataGB) -lt 0.1
+            Uguale $a.Nome $b.Nome; Uguale $a.Codice $b.Codice; Uguale $a.Bus $b.Bus; Uguale $a.Limite $b.Limite; Uguale $a.LimiteFabbrica $b.LimiteFabbrica; Uguale $a.TotaleGB $b.TotaleGB
+            if ($vicini) { break }; if ($i -eq 3) { throw "memoria usata: $($a.UsataGB) contro $($b.UsataGB) GB" }
+        }
+    }
     Prova 'tra due PresentMon vince il più recente' { Vero ((Versione-PresentMon 'C:\a 9.9\PresentMon-2.10.0-x64.exe') -gt (Versione-PresentMon 'C:\PresentMon-2.3.1-x64.exe')) 'ordine'; Uguale (Versione-PresentMon 'C:\PresentMon.exe') '0.0' }
     Prova '«alterna» cambia modo a ogni partita dello stesso gioco' {
         $Cfg.modo = 'alterna'; Uguale (Scegli-Modo 'A') 'attiva'
@@ -494,7 +536,8 @@ try {
         $fai = { param($chi, $cosa) $p = Start-Process $chi "--base `"$b`" $cosa" -PassThru; [void]$p.Handle; if (-not $p.WaitForExit(30000)) { $p.Kill(); throw "bloccato: $cosa" }; Uguale $p.ExitCode 0 $cosa }
         $voce = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PlayHushProva'
         try {
-            & $fai $exe '--installa'; & $fai $exe '--installa'
+            # La seconda volta trova una versione vecchia e i resti di un aggiornamento interrotto
+            & $fai $exe '--installa'; foreach ($f in '', '.nuovo', '.vecchio') { Set-Content "$qui2$f" 'versione vecchia' }; & $fai $exe '--installa'; Uguale (@(Get-ChildItem (Split-Path $qui2)).Name -join ',') 'PlayHush.exe' 'nella cartella del programma:'
             Uguale (Get-FileHash $qui2).Hash (Get-FileHash $exe).Hash 'copia'; Vero (Test-Path "$b\Menu\PlayHush.lnk") 'menu Start'; Vero (-not (Test-Path "$b\Avvio\PlayHush.lnk")) 'avvio automatico non chiesto'
             Uguale (Get-ItemProperty $voce).DisplayVersion $Versione; Vero ((Get-ItemProperty $voce).UninstallString -like '*--disinstalla') 'comando per togliere'
             & $fai $qui2 '--disinstalla --silenzioso'
@@ -502,6 +545,24 @@ try {
             & $fai $exe '--installa'; & $fai $exe '--disinstalla --silenzioso --tutto'
             Uguale (@(Get-ChildItem $dati).Name -join ',') 'mio.txt' 'nella cartella dei dati resta solo ciò che non è nostro:'; Vero (-not (Test-Path $qui2)) 'programma rimasto'
         } finally { Remove-Item $voce -ErrorAction SilentlyContinue }
+    }
+    # Caricato dalla memoria: il file resta libero
+    $lib = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
+    Prova 'se l''aggiornamento non riesce resta la versione di prima' {
+        $I = $lib.GetType('PlayHush.Installazione'); $f = "$tmp\scambio.exe"; $nuovo = [Text.Encoding]::ASCII.GetBytes('nuova'); $solo = { (@(Get-ChildItem "$f*").Name | Sort-Object) -join ',' }
+        $I::Sostituisci($nuovo, $f); Uguale ([IO.File]::ReadAllText($f)) 'nuova' 'prima volta'; Uguale (& $solo) 'scambio.exe'
+        [IO.File]::WriteAllText($f, 'vecchia'); $I::Sostituisci($nuovo, $f); Uguale ([IO.File]::ReadAllText($f)) 'nuova' 'sostituita'; Uguale (& $solo) 'scambio.exe'
+        [IO.File]::WriteAllText($f, 'vecchia'); $chiuso = [IO.File]::Open($f, 'Open', 'Read', 'Read')
+        try { $fallita = $false; try { $I::Sostituisci($nuovo, $f) } catch { $fallita = $true }; Vero $fallita 'doveva fallire: il file è in uso' } finally { $chiuso.Dispose() }
+        Uguale ([IO.File]::ReadAllText($f)) 'vecchia' 'dopo l''errore'; Uguale (& $solo) 'scambio.exe' 'resti:'
+    }
+    Prova 'gli errori del motore si annotano subito e una volta sola' {
+        $visti = New-Object Collections.Generic.List[string]; $annota = [Delegate]::CreateDelegate([Action[string]], $visti, 'Add'); $p = [powershell]::Create()
+        try {
+            $lib.GetType('PlayHush.Programma').GetMethod('Ascolta').Invoke($null, @($p, $annota))
+            [void]$p.AddScript({ param($visti) 1..3 | ForEach-Object { Write-Error "guasto`nfinto" }; Get-Item 'C:\non-esiste-1' -ErrorAction SilentlyContinue; try { throw 'gestito' } catch { }; $visti.Add('ancora al lavoro'); Get-Item 'C:\non-esiste-2' }).AddArgument($visti); [void]$p.Invoke()
+        } finally { $p.Dispose() }
+        Uguale $visti.Count 3 ($visti -join ' | '); Vero ($visti[0] -like 'motore: guasto finto (riga *)') $visti[0]; Uguale $visti[1] 'ancora al lavoro' 'non è arrivato subito:'; Vero ($visti[2] -like '*non-esiste-2*') $visti[2]
     }
     Prova 'il permesso per gli FPS accetta solo un utente' {
         foreach ($s in 'S-1-5-32-544', 'S-1-1-0', 'Administrators', 'S-1-5-21-1 /add') { $p = Start-Process $exe "--permesso-fps `"$s`"" -PassThru; [void]$p.Handle; Vero ($p.WaitForExit(15000)) 'bloccato'; Uguale $p.ExitCode 87 $s }
