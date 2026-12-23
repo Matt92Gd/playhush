@@ -251,17 +251,8 @@ Le prove usano una cartella temporanea, finti server e un finto gioco. Coprono a
 
 </details>
 
-## 🙏 Crediti
-
-Il codice è scritto da zero, con idee prese da progetti che vale la pena conoscere:
-
-- [Process Lasso](https://bitsum.com/): il rallentamento temporaneo di chi disturba (ProBalance).
-- [VramBouncer](https://github.com/lojekq/VramBouncer): la memoria video calcolata gioco per gioco e l'attesa prima del ripristino.
-- [PresentMon](https://github.com/GameTechDev/PresentMon): la misura dei fotogrammi. Non è incluso qui.
-- [BitLocker](https://www.youtube.com/@bitlockeryt): la sua [guida al Pannello NVIDIA](https://youtu.be/M3jvy2xHXH8) è servita da traccia per i consigli.
-
-Progetto indipendente, non collegato a Microsoft, NVIDIA, MSI, Intel, Ollama, ComfyUI o Docker. I marchi sono dei rispettivi proprietari.
-
 ## 📄 Licenza
 
 [MIT](LICENSE): puoi usare, modificare e ridistribuire il codice, tenendo la nota di licenza. Il programma è fornito com'è, senza garanzie.
+
+Progetto indipendente, non collegato a Microsoft, NVIDIA, MSI, Intel, Ollama, ComfyUI o Docker. I marchi sono dei rispettivi proprietari.
