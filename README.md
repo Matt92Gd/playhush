@@ -1,23 +1,23 @@
 <p align="center">
-  <img src="docs/icona.png" width="96" alt="Icona di Modalità Gioco">
+  <img src="docs/icona.png" width="96" alt="Icona di PlayHush">
 </p>
 
-<h1 align="center">Modalità Gioco</h1>
+<h1 align="center">PlayHush</h1>
 
 <p align="center">
-  <strong>Avvii un gioco e il PC lavora per lui. Lo chiudi e torna tutto com'era.</strong><br>
+  <strong>Avvii un gioco, il resto fa silenzio. Lo chiudi e torna tutto com'era.</strong><br>
   Tiene liberi per il gioco processore e memoria video, e ti dice quali impostazioni del PC ti fanno perdere FPS. Con le misure per vedere se serve davvero.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Matt92Gd/modalita-gioco-ai/releases/latest"><img src="https://img.shields.io/github/v/release/Matt92Gd/modalita-gioco-ai?style=flat-square&label=versione" alt="Ultima versione"></a>
+  <a href="https://github.com/Matt92Gd/playhush/releases/latest"><img src="https://img.shields.io/github/v/release/Matt92Gd/playhush?style=flat-square&label=versione" alt="Ultima versione"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0ea5e9?style=flat-square" alt="Windows 10 e 11">
   <img src="https://img.shields.io/badge/Amministratore-non%20serve-10b981?style=flat-square" alt="Non serve essere amministratore">
-  <a href="https://github.com/Matt92Gd/modalita-gioco-ai/actions/workflows/controlli.yml"><img src="https://img.shields.io/github/actions/workflow/status/Matt92Gd/modalita-gioco-ai/controlli.yml?style=flat-square&label=prove" alt="Esito delle prove automatiche"></a>
+  <a href="https://github.com/Matt92Gd/playhush/actions/workflows/controlli.yml"><img src="https://img.shields.io/github/actions/workflow/status/Matt92Gd/playhush/controlli.yml?style=flat-square&label=prove" alt="Esito delle prove automatiche"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Matt92Gd/modalita-gioco-ai/releases/latest"><strong>Scarica</strong></a>
+  <a href="https://github.com/Matt92Gd/playhush/releases/latest"><strong>Scarica</strong></a>
   &nbsp;·&nbsp;
   <a href="#-anteprima">Anteprima</a>
   &nbsp;·&nbsp;
@@ -36,7 +36,7 @@
 
 ---
 
-Una conversione video, un modello AI rimasto in memoria, un limite di FPS dimenticato: sono queste le cose che rovinano una partita. Modalità Gioco le trova, toglie di mezzo quelle che può e ti segnala le altre. Alla fine rimette tutto esattamente com'era.
+Una conversione video, un modello AI rimasto in memoria, un limite di FPS dimenticato: sono queste le cose che rovinano una partita. PlayHush le trova, toglie di mezzo quelle che può e ti segnala le altre. Alla fine rimette tutto esattamente com'era.
 
 **Cosa aspettarti.** Se mentre giochi il PC non sta facendo altro, gli FPS restano gli stessi: nessun programma può darti potenza che la scheda video non ha. La differenza si sente quando qualcosa lavora insieme al gioco. [Qui ci sono le misure](#-quanto-serve-davvero).
 
@@ -59,7 +59,7 @@ Una conversione video, un modello AI rimasto in memoria, un limite di FPS diment
 
 ## 📥 Installazione rapida
 
-1. Scarica **`ModalitaGioco.exe`** dall'[ultima versione](https://github.com/Matt92Gd/modalita-gioco-ai/releases/latest) e mettilo in una cartella che non sposterai.
+1. Scarica **`PlayHush.exe`** dall'[ultima versione](https://github.com/Matt92Gd/playhush/releases/latest) e mettilo in una cartella che non sposterai.
 2. Aprilo: è un solo file, non installa niente.
 3. In **Impostazioni** accendi **Avvia con Windows**. Da lì in poi resta vicino all'orologio e parte da solo quando giochi.
 
@@ -68,6 +68,7 @@ Per toglierlo: spegni **Avvia con Windows**, clic destro sull'icona → **Esci**
 > [!NOTE]
 > - **Serve:** Windows 10 o 11 aggiornato. Nient'altro da installare.
 > - **Avviso di Windows:** il file non ha una firma digitale a pagamento, quindi SmartScreen può segnalarlo. Confronta il codice SHA-256 scritto nella pagina della versione, oppure [crealo da te dal codice](#-sviluppo-e-prove).
+> - **Da dove viene il file:** dalla 5.4 lo crea GitHub dal codice pubblico. Con [GitHub CLI](https://cli.github.com/) lo controlli così: `gh attestation verify PlayHush.exe --repo Matt92Gd/playhush`
 > - **Scheda NVIDIA:** consigliata. Con altre schede restano attivi gli interventi su processore, RAM e programmi, ma non le letture e i controlli della scheda video.
 
 ## ✨ Funzioni principali
@@ -77,6 +78,7 @@ Per toglierlo: spegni **Avvia con Windows**, clic destro sull'icona → **Esci**
 - **Memoria video:** se usi l'AI sul PC, toglie i modelli di Ollama e ComfyUI. Dopo due partite conosce il gioco e toglie solo quelli che non ci stanno.
 - **Programmi in background:** passano dopo il gioco, senza chiuderli. Aiuta quando il processore è conteso, da solo non aumenta gli FPS. Audio, chat vocale, periferiche, launcher, VPN, anti-cheat e Windows non si toccano.
 - **Scelta tua:** per ogni programma decidi se passa dopo il gioco, resta com'è, o si chiude e poi si riapre.
+- **Chiude quello che non serve**, se lo accendi: i programmi con una finestra aperta escono e tornano dopo la partita, anche quelli installati in futuro. Mai a forza: chi ha qualcosa da salvare, scarica o lavora resta aperto. I browser riaprono le schede di prima, tranne le finestre in incognito. Le finestre nere che compaiono durante le chiusure vengono nascoste: può restare un lampo.
 - **RAM:** libera quella che i programmi scelti da te tengono ferma.
 
 **Trova le prestazioni perse** (pagina Controllo PC: legge soltanto, decidi tu cosa cambiare)
@@ -91,7 +93,12 @@ Per toglierlo: spegni **Avvia con Windows**, clic destro sull'icona → **Esci**
 
 **Rimette tutto a posto e misura**
 - **A prova di spegnimento:** segna su disco cosa cambia prima di farlo. Se salta la corrente, sistema al riavvio.
-- **FPS veri:** medi, 1% più lento e scatti, fotogramma per fotogramma.
+- **FPS misurati:** medi, 1% più lento e scatti, fotogramma per fotogramma. Le misure fatte mentre si chiudono dei programmi si scartano.
+- **Cosa frenava:** a fine partita dice se era la scheda video, il processore, la memoria video o un limite di FPS, con un solo consiglio.
+- **Prima e dopo:** scrivi cosa hai cambiato, rigiochi, e confronta. Se la differenza è troppo piccola, lo dice.
+- **Fotogrammi generati:** con PresentMon 2.4 o più recente separa gli FPS veri da quelli della Frame Generation, nei giochi che usano NVIDIA Reflex.
+- **RAM:** se durante la partita sta per finire, avvisa e dice quali programmi ne usano di più.
+- **Controller:** se si scollega mentre giochi, il rapporto dice a che ora. Vale per quelli via cavo USB o con ricevitore USB.
 - **Con e senza:** in modo *Alterna* interviene una partita sì e una no, poi confronta. Se la differenza non c'è, lo scrive.
 
 ## 📊 Quanto serve davvero
@@ -160,6 +167,8 @@ Dà un esito solo con 3 partite per parte, e solo se la peggiore di un gruppo ba
 Add-LocalGroupMember -SID S-1-5-32-559 -Member $env:USERNAME
 ```
 
+Il programma cerca PresentMon anche nella cartella dei suoi dati, `%LOCALAPPDATA%\PlayHush`, e tra due versioni usa la più recente. Per separare i fotogrammi veri da quelli generati serve la 2.4 o successiva.
+
 Per sapere se PresentMon è stato trovato apri **Controllo PC**.
 
 ## 📝 Configurazione
@@ -171,7 +180,9 @@ Le scelte più comuni sono nella pagina **Impostazioni**. Per le altre: **Impost
 | `modo` | `attiva`, `osserva` (misura e basta) o `alterna` | `attiva` |
 | `cartelleGiochi` | altre cartelle dove tieni i giochi, per esempio `"D:\\Giochi\\*"` | vuoto |
 | `escludi` | programmi da non trattare mai come giochi | vuoto |
+| `titoli` | nomi leggibili, per esempio `["emulatore=Nome del gioco"]` | vuoto |
 | `chiudiProgrammi` | programmi da chiudere mentre giochi e riaprire dopo | vuoto |
+| `chiudiAltri` | chiude e poi riapre anche ogni altro programma con una finestra aperta, compresi quelli installati in futuro | spento |
 | `sfondo.attivo` | mette tutti i programmi in background dopo il gioco | `true` |
 | `contenitoriDocker` | contenitori da fermare e poi riaccendere | vuoto |
 | `comfyui.azione` | `libera` la memoria, `chiudi` (richiede anche `comfyui.percorso`) o `niente` | `libera` |
@@ -210,7 +221,7 @@ Le scelte più comuni sono nella pagina **Impostazioni**. Per le altre: **Impost
 ## 🔒 Dati e privacy
 
 - **Niente esce dal PC:** nessun account, nessuna statistica inviata. Parla solo con Ollama e ComfyUI, se li usi, agli indirizzi locali della configurazione.
-- **Dove sono i dati:** in `%LOCALAPPDATA%\ModalitaGiocoAI`. Ci trovi configurazione, registro e `partite.csv`, che si apre anche con Excel.
+- **Dove sono i dati:** in `%LOCALAPPDATA%\PlayHush`. Ci trovi configurazione, registro e `partite.csv`, che si apre anche con Excel.
 - **File temporanei:** le misure dei fotogrammi si cancellano appena lette.
 
 ## 🔧 Sviluppo e prove
@@ -232,9 +243,10 @@ Le prove usano una cartella temporanea, finti server e un finto gioco. Coprono a
 | `motore.ps1` | riconoscimento, interventi, misure, ripristino e Controllo PC |
 | `ciclo.ps1` | ciclo principale e ordini dalla finestra |
 | `src/` | programma e finestra (C# e XAML) |
-| `compila.ps1` | crea `ModalitaGioco.exe` |
+| `compila.ps1` | crea `PlayHush.exe` |
 | `prove.ps1` | prove automatiche |
 | `config.esempio.json` | configurazione di partenza |
+| `NOVITA.md` | cosa cambia a ogni versione |
 | `AGENTS.md` | regole per chi modifica il codice, persone o AI |
 
 </details>
@@ -248,4 +260,8 @@ Il codice è scritto da zero, con idee prese da progetti che vale la pena conosc
 - [PresentMon](https://github.com/GameTechDev/PresentMon): la misura dei fotogrammi. Non è incluso qui.
 - [BitLocker](https://www.youtube.com/@bitlockeryt): la sua [guida al Pannello NVIDIA](https://youtu.be/M3jvy2xHXH8) è servita da traccia per i consigli.
 
-Progetto indipendente, non collegato a Microsoft, NVIDIA, MSI, Intel, Ollama, ComfyUI o Docker. I marchi sono dei rispettivi proprietari. Il programma è fornito com'è, senza garanzie.
+Progetto indipendente, non collegato a Microsoft, NVIDIA, MSI, Intel, Ollama, ComfyUI o Docker. I marchi sono dei rispettivi proprietari.
+
+## 📄 Licenza
+
+[MIT](LICENSE): puoi usare, modificare e ridistribuire il codice, tenendo la nota di licenza. Il programma è fornito com'è, senza garanzie.

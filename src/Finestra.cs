@@ -22,7 +22,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using WF = System.Windows.Forms;
 
-namespace ModalitaGioco
+namespace PlayHush
 {
     // Valori mostrati nella finestra: nel file XAML si leggono con {Binding [nome]}
     public class Valori : INotifyPropertyChanged
@@ -96,7 +96,8 @@ namespace ModalitaGioco
         readonly ObservableCollection<RigaProgramma> programmi = new ObservableCollection<RigaProgramma>();
         readonly Dictionary<string, KeyValuePair<string, ImageSource>> aspetto = new Dictionary<string, KeyValuePair<string, ImageSource>>(StringComparer.OrdinalIgnoreCase);
         Sensori sensori; readonly Processi processi = new Processi(); int leggendo; DateTime ultimiProgrammi;
-        string statoVisto, configVista, partiteViste, controlliVisti, pagina = "Panoramica", interventiVisti;
+        string statoVisto, configVista, partiteViste, controlliVisti, pagina = "Panoramica", interventiVisti, partitaScelta, partitaMostrata, notaSalvata = "";
+        List<Dictionary<string, object>> cronologia = new List<Dictionary<string, object>>();
         Dictionary<string, object> stato = new Dictionary<string, object>(), config = new Dictionary<string, object>(); List<Regex> protetti = new List<Regex>();
         bool riempio, uscita, avvisatoNascosta, scuro; DateTime registroVisto;
         WF.NotifyIcon vassoio; WF.ToolStripMenuItem voceStato, vocePausa; string iconaVista;
@@ -117,6 +118,8 @@ namespace ModalitaGioco
             w.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(Selezionato)); w.AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler(Selezionato));
             w.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler(Scelto));
             var cerca = Trova<TextBox>("Cerca"); cerca.TextChanged += delegate { Trova<TextBlock>("CercaVuoto").Visibility = Vedi(cerca.Text == ""); Filtra(); };
+            var nota = Trova<TextBox>("NotaPartita"); nota.TextChanged += delegate { Trova<TextBlock>("NotaVuota").Visibility = Vedi(nota.Text == ""); };
+            nota.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Enter) SalvaNota(); };
             w.StateChanged += delegate { Trova<Grid>("Radice").Margin = new Thickness(w.WindowState == WindowState.Maximized ? 7 : 0); };
             w.SourceInitialized += delegate { ColoreBarra(); };
             w.Closing += (s, e) =>
@@ -157,11 +160,11 @@ namespace ModalitaGioco
             m.Items.Add("Apri", null, delegate { Mostra(); });
             vocePausa = new WF.ToolStripMenuItem("Pausa", null, delegate { ponte.Invia("pausa", null, Testo(stato, "fase") != "pausa"); }); m.Items.Add(vocePausa);
             m.Items.Add("Esci", null, delegate { voceStato.Text = "Rimetto tutto a posto…"; ponte.Invia("esci"); });
-            vassoio = new WF.NotifyIcon { Icon = icone["pronto"], Text = "Modalità Gioco", ContextMenuStrip = m, Visible = true };
+            vassoio = new WF.NotifyIcon { Icon = icone["pronto"], Text = "PlayHush", ContextMenuStrip = m, Visible = true };
             vassoio.MouseClick += (s, e) => { if (e.Button == WF.MouseButtons.Left) Mostra(); };
             vassoio.BalloonTipClicked += delegate { Mostra(); };
         }
-        void Avvisa(string testo, string tipo) { if (vassoio != null) vassoio.ShowBalloonTip(8000, "Modalità Gioco", testo, tipo == "Warning" ? WF.ToolTipIcon.Warning : WF.ToolTipIcon.Info); }
+        void Avvisa(string testo, string tipo) { if (vassoio != null) vassoio.ShowBalloonTip(8000, "PlayHush", testo, tipo == "Warning" ? WF.ToolTipIcon.Warning : WF.ToolTipIcon.Info); }
 
         // ---------- Aspetto ----------
 
@@ -232,7 +235,7 @@ namespace ModalitaGioco
             if (vassoio == null) return;
             string f = Testo(stato, "fase"), i = f == "gioco" ? "gioco" : f == "pausa" || f == "errore" ? "fermo" : "pronto", t = Riassunto();
             if (i != iconaVista) { iconaVista = i; vassoio.Icon = icone[i]; }
-            voceStato.Text = t; vocePausa.Checked = f == "pausa"; t = "Modalità Gioco - " + t; vassoio.Text = t.Length > 63 ? t.Substring(0, 63) : t;
+            voceStato.Text = t; vocePausa.Checked = f == "pausa"; t = "PlayHush - " + t; vassoio.Text = t.Length > 63 ? t.Substring(0, 63) : t;
         }
 
         void Panoramica(bool nuovo)
@@ -279,7 +282,7 @@ namespace ModalitaGioco
             metti("potenza", "Potenza della scheda video", Acceso(config, "cfg.potenza.controlla"), profilo > 0 ? "Verifico che il profilo " + profilo + " di Afterburner sia davvero applicato" : "Verifico che non sia limitata per sbaglio", "Controllo in corso");
             if (gioca && Testo(stato, "fatto.schermo.Testo") != "") metti("schermo", "Schermo", true, "", "");
             if (gioca && Testo(stato, "fatto.disco.Testo") != "") metti("disco", "Disco del gioco", true, "", "");
-            if (chiudi.Count > 0) metti("programmi", "Programmi da chiudere", true, string.Join(", ", chiudi), "Nessuno era aperto");
+            if (chiudi.Count > 0 || Acceso(config, "cfg.chiudiAltri")) metti("programmi", "Programmi da chiudere", true, Acceso(config, "cfg.chiudiAltri") ? "Chiudo quelli con una finestra aperta, poi li riapro" : string.Join(", ", chiudi), "Niente da chiudere");
             if (docker.Count > 0) metti("docker", "Contenitori Docker", true, "Fermo e poi riaccendo: " + string.Join(", ", docker), "Nessuno era acceso");
             string firma = js.Serialize(r); if (firma == interventiVisti) return; interventiVisti = firma; Trova<ItemsControl>("Interventi").ItemsSource = r;
         }
@@ -302,6 +305,25 @@ namespace ModalitaGioco
             double n; if (string.IsNullOrEmpty(t) || !double.TryParse(t.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out n)) return "";
             return n.ToString(decimali == 0 ? "0" : "0.#", It);
         }
+        // Scheda in cima: la partita scelta, altrimenti l'ultima. Una nota scritta e non ancora salvata non si perde se nel frattempo finisce una partita.
+        void MostraPartita()
+        {
+            if (cronologia.Count == 0) return;
+            var nota = Trova<TextBox>("NotaPartita"); bool inSospeso = partitaMostrata != null && nota.Text.Trim() != notaSalvata;
+            string voluta = partitaScelta ?? (inSospeso ? partitaMostrata : null);
+            var r = cronologia.FirstOrDefault(x => Testo(x, "Tag") == voluta) ?? cronologia[0]; string tag = Testo(r, "Tag");
+            v["partitaTitolo"] = Testo(r, "Titolo"); v["partitaQuando"] = Testo(r, "Quando") + " · " + Testo(r, "Minuti") + (Testo(r, "Minuti") == "1" ? " minuto · " : " minuti · ") + (Testo(r, "Modo") == "osserva" ? "senza interventi" : "con interventi");
+            v["partitaFreno"] = Testo(r, "FrenoNome"); v["partitaConsiglio"] = Testo(r, "FrenoTesto"); v["vediFreno"] = Vedi(Testo(r, "FrenoNome") != "");
+            v["partitaDettaglio"] = Testo(r, "Dettaglio"); v["partitaPrimaDopo"] = Testo(r, "PrimaDopo"); v["vediPrimaDopo"] = Vedi(Testo(r, "PrimaDopo") != "");
+            if (tag != partitaMostrata || !inSospeso) { notaSalvata = Testo(r, "Nota").Trim(); nota.Text = notaSalvata; }
+            partitaMostrata = tag; v.Mostra();
+        }
+        void SalvaNota()
+        {
+            if (opz.Demo || partitaMostrata == null) return;
+            var nota = Trova<TextBox>("NotaPartita"); notaSalvata = nota.Text.Trim(); partitaScelta = partitaMostrata;
+            ponte.Invia("nota", partitaMostrata.Substring("partita:".Length), notaSalvata);
+        }
         void LeggiPartite()
         {
             var d = js.Deserialize<Dictionary<string, object>>(partiteViste); var tutte = Righe(Voce(d, "righe")); tutte.Reverse();
@@ -309,8 +331,10 @@ namespace ModalitaGioco
             {
                 DateTime q; r["Quando"] = DateTime.TryParse(Testo(r, "Inizio"), CultureInfo.InvariantCulture, DateTimeStyles.None, out q) ? q.ToString("d MMM, HH:mm", It) : Testo(r, "Inizio");
                 r["Interventi"] = Testo(r, "Modo") == "osserva" ? "Senza" : "Con"; if (Testo(r, "Titolo") == "") r["Titolo"] = Testo(r, "Gioco");
-                foreach (var k in new[] { "Minuti", "FpsMedi", "Fps1Low", "GradiMassimi" }) { string n = Numero(Testo(r, k), 0); r[k] = n == "" ? "–" : n; }
+                foreach (var k in new[] { "Minuti", "FpsMedi", "Fps1Low" }) { string n = Numero(Testo(r, k), 0); r[k] = n == "" ? "–" : n; }
                 string s = Numero(Testo(r, "ScattiAlMinuto"), 1); r["ScattiAlMinuto"] = s == "" ? "–" : s;
+                string f = Testo(r, "Freno"); if (Testo(r, "FrenoNome") == "Forse il processore") f = "processore"; r["FrenoBreve"] = f == "" ? "–" : f == "misto" ? "Nessuno" : f.StartsWith("limite ") ? "Limite " + f.Split(' ')[1] : char.ToUpper(f[0]) + f.Substring(1) + (Testo(r, "FrenoNome").StartsWith("Forse") ? "?" : "");
+                r["Tag"] = "partita:" + Testo(r, "Inizio") + "|" + Testo(r, "Gioco"); r["NomeRiga"] = Testo(r, "Titolo") + ", " + Testo(r, "Quando");
             }
             var conf = Righe(Voce(d, "confronto"));
             foreach (var r in conf)
@@ -319,7 +343,7 @@ namespace ModalitaGioco
                 foreach (var k in new[] { "Con", "Senza" }) { string n = Numero(Testo(r, k), 0); r[k] = n == "" ? "–" : n + " FPS"; }
                 string e = Testo(r, "Esito"); if (e != "") r["Esito"] = char.ToUpper(e[0]) + e.Substring(1);
             }
-            Trova<ItemsControl>("Cronologia").ItemsSource = tutte; Trova<ItemsControl>("Confronto").ItemsSource = conf;
+            cronologia = tutte; MostraPartita(); Trova<ItemsControl>("Cronologia").ItemsSource = tutte; Trova<ItemsControl>("Confronto").ItemsSource = conf;
             v["vediVuotoPartite"] = Vedi(tutte.Count == 0); v["vediPartite"] = Vedi(tutte.Count > 0); v["vediVuotoConfronto"] = Vedi(conf.Count == 0);
             v["vuotoConfronto"] = "Il confronto usa l'1% di fotogrammi più lenti, quello che senti come scatti. Servono almeno 3 partite con gli interventi e 3 senza, per ogni gioco.";
             if (Testo(stato, "fase") != "gioco")
@@ -447,8 +471,8 @@ namespace ModalitaGioco
 
         // ---------- Azioni ----------
 
-        void Apri(string file) { try { Process.Start(new ProcessStartInfo(file) { UseShellExecute = true }); } catch (Exception e) { MessageBox.Show(w, "Non riesco ad aprire " + file + "\n" + e.Message, "Modalità Gioco"); } }
-        void ApriTesto(string nome, string iniziale) { var f = Path.Combine(opz.Dati, nome); if (!File.Exists(f)) { if (iniziale == null) { MessageBox.Show(w, "Il file non c'è ancora: si crea con la prima partita.", "Modalità Gioco"); return; } File.WriteAllText(f, iniziale); } Process.Start("notepad.exe", "\"" + f + "\""); }
+        void Apri(string file) { try { Process.Start(new ProcessStartInfo(file) { UseShellExecute = true }); } catch (Exception e) { MessageBox.Show(w, "Non riesco ad aprire " + file + "\n" + e.Message, "PlayHush"); } }
+        void ApriTesto(string nome, string iniziale) { var f = Path.Combine(opz.Dati, nome); if (!File.Exists(f)) { if (iniziale == null) { MessageBox.Show(w, "Il file non c'è ancora: si crea con la prima partita.", "PlayHush"); return; } File.WriteAllText(f, iniziale); } Process.Start("notepad.exe", "\"" + f + "\""); }
 
         void Premuto(object s, RoutedEventArgs e)
         {
@@ -458,11 +482,13 @@ namespace ModalitaGioco
                 if (tag == "finestra:riduci") w.WindowState = WindowState.Minimized; else if (tag == "finestra:chiudi") w.Close(); else w.WindowState = w.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
                 return;
             }
+            if (tag.StartsWith("partita:")) { partitaScelta = tag; notaSalvata = Trova<TextBox>("NotaPartita").Text.Trim(); MostraPartita(); Trova<ScrollViewer>("Partite").ScrollToTop(); return; }
             if (opz.Demo || riempio || c is ToggleButton) return;
             if (tag.StartsWith("ms-settings:")) { Apri(tag); return; }
             switch (tag)
             {
                 case "ordine:pausa": ponte.Invia("pausa", null, Testo(stato, "fase") != "pausa"); break;
+                case "ordine:nota": SalvaNota(); break;
                 case "ordine:nonGioco": ponte.Invia("nonGioco"); break;
                 case "ordine:rileggi": ponte.Invia("rileggi"); break;
                 case "ordine:controlli": v["puoControllare"] = false; v["testoControlla"] = "Controllo…"; v["esitoControlli"] = "Controllo in corso"; v.Mostra(); controlliVisti = null; ponte.Controlli = ""; ponte.Invia("controlli"); break;
@@ -478,7 +504,7 @@ namespace ModalitaGioco
             if (i != null && i.Tag is string && !riempio && !opz.Demo)
             {
                 bool si = i.IsChecked == true; if ((string)i.Tag != "avvio") { ponte.Invia("voce", ((string)i.Tag).Substring(4), si); return; }
-                try { ImpostaAvvio(si); } catch (Exception x) { MessageBox.Show(w, "Avvio automatico non cambiato: " + x.Message, "Modalità Gioco"); }
+                try { ImpostaAvvio(si); } catch (Exception x) { MessageBox.Show(w, "Avvio automatico non cambiato: " + x.Message, "PlayHush"); }
                 riempio = true; i.IsChecked = File.Exists(FileAvvio); riempio = false; return;
             }
             var c = e.OriginalSource as RadioButton; string tag = c == null || c.IsChecked != true ? null : c.Tag as string; if (tag == null) return;
@@ -511,12 +537,12 @@ namespace ModalitaGioco
         }
 
         // Collegamento nella cartella Esecuzione automatica: stesso nome della versione 4, così la sostituisce
-        static string FileAvvio { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Modalita Gioco AI.lnk"); } }
+        static string FileAvvio { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "PlayHush.lnk"); } }
         void ImpostaAvvio(bool acceso)
         {
             if (!acceso) { File.Delete(FileAvvio); return; }
             dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")); dynamic l = sh.CreateShortcut(FileAvvio);
-            l.TargetPath = Assembly.GetExecutingAssembly().Location; l.Arguments = "--nascosto --dati \"" + opz.Dati + "\""; l.WorkingDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location); l.WindowStyle = 1; l.Description = "Modalità Gioco"; l.Save();
+            l.TargetPath = Assembly.GetExecutingAssembly().Location; l.Arguments = "--nascosto --dati \"" + opz.Dati + "\""; l.WorkingDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location); l.WindowStyle = 1; l.Description = "PlayHush"; l.Save();
         }
 
         // ---------- Immagini per la documentazione, con dati di esempio ----------

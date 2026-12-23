@@ -7,12 +7,12 @@ using System.Reflection;
 using System.Threading;
 using System.Windows;
 
-[assembly: AssemblyTitle("Modalità Gioco")]
-[assembly: AssemblyProduct("Modalità Gioco")]
+[assembly: AssemblyTitle("PlayHush")]
+[assembly: AssemblyProduct("PlayHush")]
 [assembly: AssemblyDescription("Dà la precedenza al gioco su tutto il resto del PC, poi rimette ogni cosa com'era")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
-namespace ModalitaGioco
+namespace PlayHush
 {
     public class Ordine { public string Azione { get; set; } public string Voce { get; set; } public object Valore { get; set; } }
 
@@ -43,7 +43,7 @@ namespace ModalitaGioco
 
     public static class Programma
     {
-        public const string NomeUnico = "ModalitaGiocoAI";   // lo stesso della versione 4: le due non girano mai insieme
+        public const string NomeUnico = "PlayHush";   // una copia sola alla volta
 
         public static string Risorsa(string nome)
         {
@@ -53,7 +53,7 @@ namespace ModalitaGioco
         [STAThread]
         public static int Main(string[] arg)
         {
-            var o = new Opzioni { Dati = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModalitaGiocoAI") };
+            var o = new Opzioni { Dati = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PlayHush") };
             for (int i = 0; i < arg.Length; i++)
             {
                 string valore = i + 1 < arg.Length ? arg[i + 1] : null;
@@ -118,7 +118,7 @@ namespace ModalitaGioco
             catch (Exception e)
             {
                 Annota(o, "motore: " + e.Message);
-                MessageBox.Show("Il motore si è fermato: " + e.Message + "\n\nRiapri il programma: rimetterà a posto quello che era rimasto cambiato.", "Modalità Gioco", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("Il motore si è fermato: " + e.Message + "\n\nRiapri il programma: rimetterà a posto quello che era rimasto cambiato.", "PlayHush", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
     }

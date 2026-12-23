@@ -1,7 +1,7 @@
-﻿# Modalità Gioco: funzioni. Questo file non fa niente da solo: lo caricano il programma (con ciclo.ps1) e prove.ps1.
+﻿# PlayHush: funzioni. Questo file non fa niente da solo: lo caricano il programma (con ciclo.ps1) e prove.ps1.
 # Regola fissa: il processo del gioco non viene MAI aperto né modificato. ID, nome, percorso e tempi si leggono da Windows (WMI).
 
-$Versione = '5.1.0'
+$Versione = '5.4.0'
 
 # ---------- Configurazione ----------
 
@@ -19,6 +19,7 @@ function Config-Base {
         cartelleGiochi     = @()          # in più rispetto a Steam, Epic e Xbox, trovate da sole
         nonGiochi          = @('*\wallpaper_engine\*', '*\SteamVR\*', '*\Lossless Scaling\*', '*launcher*.exe')
         escludi            = @()          # nomi di programmi da non trattare mai come giochi
+        titoli             = @()          # nomi leggibili, per esempio "emulatore=Nome del gioco"
         ollama             = @{ indirizzo = 'http://127.0.0.1:11434' }
         comfyui            = @{ porta = 8188; azione = 'libera'; percorso = '' }   # libera | chiudi | niente
         contenitoriDocker  = @()          # contenitori da fermare e poi riaccendere
@@ -26,6 +27,7 @@ function Config-Base {
         rallentaSempre     = @('ollama', 'com.docker.backend')
         sfondo             = @{ attivo = $true }      # durante il gioco tutti i programmi in background passano dopo il gioco
         chiudiProgrammi    = @()          # programmi da chiudere mentre giochi e riaprire dopo
+        chiudiAltri        = $false       # chiude e poi riapre anche ogni altro programma con una finestra, compresi quelli installati in futuro
         pianoEnergia       = ''           # vuoto = non toccarlo | GUID del piano da usare mentre giochi
         alleggerisciRam    = @()          # programmi di cui spostare su disco la RAM ferma (restano aperti)
         alleggerisciComandi = @()         # come sopra, ma riconosciuti dalla riga di comando
@@ -133,6 +135,7 @@ function Percorso-Gioco($percorso) {
 
 # Nome leggibile: la cartella del gioco, se si riconosce, altrimenti il nome del programma
 function Titolo-Gioco($percorso, $nome) {
+    foreach ($t in $Cfg.titoli) { $a, $b = "$t".Split('=', 2); if ($b -and $a.Trim() -eq $nome) { return $b.Trim() } }
     if ($percorso -match '\\steamapps\\common\\([^\\]+)\\' -or $percorso -match '\\XboxGames\\([^\\]+)\\' -or $percorso -match '\\Epic Games\\([^\\]+)\\') { return $Matches[1].Trim() }
     return $nome
 }
@@ -512,7 +515,7 @@ function Foto-Processi {
 $ProteggiBase = 'System', 'System Idle Process', 'Registry', 'Memory Compression', 'audiodg', 'dwm', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'svchost', 'explorer', 'fontdrvhost',
     'discord', 'obs64', 'obs32', 'steam', 'teamspeak3', 'ts3client_win64', 'rtss', 'rtsshooksloader64', 'encoderserver', 'encoderserver64', 'msiafterburner', 'nvcontainer', 'nvidia share', 'nvidia overlay', 'presentmon*',
     'easyanticheat*', 'beservice*', 'battleye*', 'vgc', 'vgtray', 'faceit*', 'gameguard*', 'xigncode*', 'sunshine', 'apollo', 'vrserver', 'vrcompositor',
-    'modalitagioco*', 'spotify', 'taskmgr', 'voicemeeter*', 'steelseries*', 'lghub*', 'razer*', 'icue*', 'ds4windows', 'dsx', 'rewasd*', 'joytokey', 'gamebar*', 'gamingservices*', 'xboxpcapp*', 'losslessscaling', 'gameinput*', '*audio*', 'nordvpn*', '*vpn*', 'wireguard', 'tailscale*',
+    'playhush*', 'spotify', 'taskmgr', 'voicemeeter*', 'steelseries*', 'lghub*', 'razer*', 'icue*', 'ds4windows', 'dsx', 'rewasd*', 'joytokey', 'gamebar*', 'gamingservices*', 'xboxpcapp*', 'losslessscaling', 'gameinput*', '*audio*', 'nordvpn*', '*vpn*', 'wireguard', 'tailscale*',
     # chi può avviare un gioco: un programma nato da uno rallentato eredita la sua priorità, e il gioco partirebbe in fondo alla fila
     '*launcher*', 'galaxyclient*', 'playnite*', 'eadesktop', 'eabackgroundservice', 'upc', 'ubisoftconnect', 'battle.net', 'heroic', 'streamdeck*', 'powertoys*', 'microsoft.cmdpal*', 'cmd', 'powershell', 'pwsh', 'windowsterminal'
 
@@ -598,30 +601,116 @@ function Frena-Sfondo($g) {
 
 # ---------- Programmi da chiudere e riaprire ----------
 
-# Si chiede di chiudersi come con la X: mai forzare, potrebbe esserci un lavoro da salvare
-function Chiudi-Programmi {
-    $chiusi = @()
-    foreach ($nome in $Cfg.chiudiProgrammi) {
-        if (Protetto $nome) { Scrivi "  $nome è protetto: non lo chiudo"; continue }
-        $p = @(Get-Process -Name $nome -ErrorAction SilentlyContinue); if (-not $p) { continue }
-        $file = "$($p[0].Path)"
-        if (-not $file -or $file -like '*\WindowsApps\*') { Scrivi "  $nome non si potrebbe riaprire da solo: lo lascio aperto"; continue }
-        $s = Leggi-Stato
-        if ($s.programmi -notcontains $file) { $s.programmi = @($s.programmi) + $file; Salva-Stato $s }
-        foreach ($x in $p) { try { [void]$x.CloseMainWindow() } catch { } }
-        $fine = (Get-Date).AddSeconds(8); while ((Get-Date) -lt $fine -and (Get-Process -Name $nome -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 250 }
-        if (Get-Process -Name $nome -ErrorAction SilentlyContinue) {
-            Scrivi "  $nome non si è chiuso (forse ha qualcosa da salvare o resta vicino all'orologio): lo lascio aperto"
-            $s = Leggi-Stato; $s.programmi = @($s.programmi | Where-Object { $_ -ne $file }); Salva-Stato $s
-        } else { Scrivi "  Chiuso $nome, si riapre dopo il gioco"; $chiusi += $nome }
+# Si chiede di chiudersi con le buone, mai a forza: potrebbe esserci un lavoro da salvare
+$Browser = 'brave', 'chrome', 'msedge', 'vivaldi', 'opera', 'chromium'
+# Con «chiudiAltri» questi restano comunque: chiamate, copie di sicurezza, strumenti che servono al gioco, installazioni in corso
+$MaiDaSoli = 'teams', 'ms-teams', 'zoom', 'skype', 'mumble', 'googledrivefs', 'onedrive', 'dropbox', 'wemod', 'curseforge*', 'vortex', 'modorganizer', 'cheatengine*', 'simhub*', 'opentrack', 'trackir*', 'hwinfo*', 'wallpaper*', 'handbrake*', 'ffmpeg*',
+    'radeonsoftware', 'nvidia app', '*setup*', '*install*', '*updat*', 'unins*', 'msiexec'
+$script:InAttesa = @()
+$script:UltimaChiusura = [datetime]::MinValue
+
+# Il processo principale di un programma: ha una finestra, anche nascosta, e non è figlio di un altro con lo stesso nome. Un comando nel terminale non ne ha.
+function Principali($nome, $foto) {
+    foreach ($p in $foto.Values) { if ($p.Nome -eq $nome -and -not ($foto[$p.Padre] -and $foto[$p.Padre].Nome -eq $nome) -and [PlayHush.Chiusura]::Finestre($p.Id)) { $p } }
+}
+
+# Perché non chiuderlo adesso. Vuoto = si può
+function Al-Lavoro($nome, $core = 0) {
+    if ($nome -eq 'claude') {
+        # Claude Code scrive qui se una chat lavora. Mezzo minuto di margine tra una risposta e l'altra
+        foreach ($f in Get-ChildItem "$env:USERPROFILE\.claude\sessions\*.json" -ErrorAction SilentlyContinue) {
+            try { $j = Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return 'una chat sta lavorando' }
+            if (-not (Get-Process -Id $j.pid -ErrorAction SilentlyContinue | Where-Object ProcessName -eq 'claude')) { continue }
+            if ($j.status -ne 'idle' -or ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [long]$j.statusUpdatedAt) -lt 30000) { return 'una chat sta lavorando' }
+        }
+    } elseif ($nome -in $Browser) {
+        $dove = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders' -ErrorAction SilentlyContinue).'{374DE290-123F-4565-9164-39C4925E467B}'
+        if ($dove -and (Get-ChildItem -LiteralPath $dove -Filter *.crdownload -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-2) })) { return 'sta scaricando' }
+    } elseif ($core -ge 0.5) { return 'sta lavorando' }
+    return ''
+}
+
+function Con-Finestra($id) { [PlayHush.Chiusura]::Finestre($id) -eq 2 }
+# Gli altri programmi con una finestra aperta: mai Windows, i protetti, il gioco, la sua cartella e chi lo ha avviato
+function Altri-Programmi($g, $foto) {
+    $avi = @(); $p = $foto[$g.Id]; while ($p -and $avi -notcontains $p.Nome) { $avi += $p.Nome; $p = $foto[$p.Padre] }
+    foreach ($n in Scegli-Sfondo $foto $g.Id ([Diagnostics.Process]::GetCurrentProcess().SessionId) | Group-Object Nome) {
+        if ($avi -contains $n.Name -or @($MaiDaSoli | Where-Object { $n.Name -like $_ }).Count) { continue }
+        if (@($n.Group | Where-Object { Con-Finestra $_.Id }).Count) { $n.Name }
     }
-    if ($chiusi) { Segna 'programmi' "Chiusi: $($chiusi -join ', ')" }
+}
+
+function Chiudi-Uno($nome, $principali) {
+    $id = @($principali.Id); $vivi = { @(Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object ProcessName -eq $nome) }
+    $aspetta = { param($s) $fine = (Get-Date).AddSeconds($s); while ((Get-Date) -lt $fine -and (& $vivi)) { Start-Sleep -Milliseconds 250 } }
+    if ($nome -eq 'Docker Desktop') { $null = Comando 'docker' 'desktop stop --timeout 60' 75; & $aspetta 10; return -not (& $vivi) }
+    # Con la X un browser dimentica le finestre chiuse prima dell'ultima: gli si chiede di uscire tutto insieme
+    if ($nome -notin $Browser) { foreach ($x in $id) { [PlayHush.Chiusura]::ConLaX($x) }; & $aspetta 8 }
+    # Nessuna finestra rimasta: non c'è una domanda in sospeso, si è solo nascosto vicino all'orologio
+    foreach ($p in & $vivi) { if ($nome -in $Browser -or [PlayHush.Chiusura]::Finestre($p.Id) -lt 2) { $null = [PlayHush.Chiusura]::ComeAlloSpegnimento($p.Id) } }
+    & $aspetta 8
+    return -not (& $vivi)
+}
+
+function Chiudi-Programmi($g, $solo) {
+    $foto = Foto-Processi; $nomi = @($solo); $core = @{}
+    if (-not $solo) {
+        $nomi = @($Cfg.chiudiProgrammi); $altri = @(if ($Cfg.chiudiAltri -and $g) { Altri-Programmi $g $foto })
+        $nomi += @($altri | Where-Object { $nomi -notcontains $_ })
+    } else { $altri = $nomi }
+    if (@($altri | Where-Object { $Cfg.chiudiProgrammi -notcontains $_ })) {
+        Start-Sleep 2; $dopo = Foto-Processi
+        foreach ($p in $dopo.Values) { if ($foto[$p.Id] -and $foto[$p.Id].Nome -eq $p.Nome) { $core[$p.Nome] += ($p.Secondi - $foto[$p.Id].Secondi) / 2 } }
+    }
+    $chiusi = @(); $attesa = @(); $prima = Ram-Libera
+    foreach ($nome in $nomi) {
+        if (Protetto $nome) { Scrivi "  $nome è protetto: non lo chiudo"; continue }
+        $p = @(Principali $nome $foto); if (-not $p) { if (-not $solo -and @($foto.Values | Where-Object Nome -eq $nome).Count) { Scrivi "  $nome non ha finestre: lo lascio aperto" }; continue }
+        $motivo = Al-Lavoro $nome $(if ($Cfg.chiudiProgrammi -contains $nome) { 0 } else { $core[$nome] })
+        if ($motivo) { $attesa += $nome; if (-not $solo) { Scrivi "  $nome resta aperto: $motivo. Riprovo tra poco" }; continue }
+        $store = [PlayHush.Chiusura]::NomeStore($p[0].Id); $file = "$($p[0].Percorso)"
+        if ($store) { $file = "$nome|shell:AppsFolder\$store" }
+        if (-not $file -or (-not $store -and $file -like '*\WindowsApps\*')) { Scrivi "  $nome non si potrebbe riaprire da solo: lo lascio aperto"; continue }
+        $s = Leggi-Stato; if ($s.programmi -notcontains $file) { $s.programmi = @($s.programmi) + $file; Salva-Stato $s }
+        $albero = @($p.Id); do { $n = $albero.Count; $albero += @($foto.Values | Where-Object { $albero -contains $_.Padre -and $albero -notcontains $_.Id } | ForEach-Object Id) } while ($albero.Count -gt $n)
+        [PlayHush.Chiusura]::Sorveglia([int[]]$albero, 30)
+        $uscito = Chiudi-Uno $nome $p; $script:UltimaChiusura = Get-Date
+        if ($uscito) { Scrivi "  Chiuso $nome, si riapre dopo il gioco"; $chiusi += $nome }
+        else {
+            Scrivi "  $nome non si è chiuso (forse ha qualcosa da salvare): lo lascio aperto"
+            $s = Leggi-Stato; $s.programmi = @($s.programmi | Where-Object { $_ -ne $file }); Salva-Stato $s
+        }
+    }
+    $script:InAttesa = $attesa
+    if ($chiusi) { $script:Chiusi = @(if ($solo) { $script:Chiusi }) + $chiusi; Segna 'programmi' "Chiusi: $($script:Chiusi -join ', ')"; Scrivi "  RAM libera dopo le chiusure: da $prima a $(Ram-Libera) GB" }
+}
+# A ogni giro, senza aspettare il minuto: meglio chiudere durante il caricamento che a gioco iniziato.
+# Solo chi è scelto per nome: per gli altri bisogna misurare quanto lavorano, e basta una volta al minuto.
+function Riprova-Chiusure($g) {
+    $pronti = @($script:InAttesa | Where-Object { $Cfg.chiudiProgrammi -contains $_ -and -not (Al-Lavoro $_) }); if (-not $pronti) { return }
+    $resto = @($script:InAttesa | Where-Object { $pronti -notcontains $_ })
+    Chiudi-Programmi $g $pronti; $script:InAttesa = @($script:InAttesa) + $resto
+}
+# Docker, riavviato da qui, mostra la sua finestra: si chiude con la X e resta vicino all'orologio, com'era
+function Nascondi-Docker {
+    $fine = (Get-Date).AddSeconds(12)
+    while ((Get-Date) -lt $fine) {
+        $v = @(Get-Process 'Docker Desktop' -ErrorAction SilentlyContinue | Where-Object { [PlayHush.Chiusura]::Finestre($_.Id) -eq 2 })
+        if ($v) { Start-Sleep 1; foreach ($p in $v) { [PlayHush.Chiusura]::ConLaX($p.Id) }; return }
+        Start-Sleep -Milliseconds 500
+    }
 }
 function Riapri-Programmi {
     $s = Leggi-Stato
     foreach ($f in @($s.programmi)) {
-        $nome = [IO.Path]::GetFileNameWithoutExtension($f)
-        if ((Test-Path -LiteralPath $f) -and -not (Get-Process -Name $nome -ErrorAction SilentlyContinue)) { try { Start-Process -FilePath $f -WindowStyle Minimized; Scrivi "  Riaperto $nome" } catch { Scrivi "  $nome non riaperto: $($_.Exception.Message)" } }
+        $nome, $comando = if ($f -like '*|*') { $f.Split('|', 2) } else { [IO.Path]::GetFileNameWithoutExtension($f); $f }
+        $foto = Foto-Processi; if (@(Principali $nome $foto).Count -or ($f -notlike '*|*' -and -not (Test-Path -LiteralPath $f))) { continue }
+        try {
+            if ($nome -eq 'Docker Desktop') { $null = Comando 'docker' 'desktop start --detach' 30; if ($Codice -ne 0) { Start-Process -FilePath $comando }; Nascondi-Docker }
+            elseif ($nome -in $Browser) { Start-Process -FilePath $comando -ArgumentList '--restore-last-session' -WindowStyle Minimized }
+            else { Start-Process -FilePath $comando -WindowStyle Minimized }
+            Scrivi "  Riaperto $nome"
+        } catch { Scrivi "  $nome non riaperto: $($_.Exception.Message)" }
     }
     $s.programmi = @(); Salva-Stato $s
 }
@@ -640,6 +729,15 @@ function Rimetti-Piano { $s = Leggi-Stato; if ($s.piano) { $null = Comando 'powe
 
 # ---------- RAM ----------
 
+function Ram-Totale { if (-not $script:RamTot) { $script:RamTot = [math]::Round((Get-CimInstance Win32_OperatingSystem -Property TotalVisibleMemorySize).TotalVisibleMemorySize / 1MB, 1) }; $script:RamTot }
+# RAM quasi finita: si dice una volta per partita, con i programmi che ne tengono di più. Chiuderli resta una scelta di chi gioca.
+function Controlla-Ram($g, $libera) {
+    if ($g.RamPiena -or $libera -ge (Ram-Totale) * 0.1) { return }
+    $g.RamPiena = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $g.Id -and $_.ProcessName -notin 'svchost', 'Memory Compression', 'System', 'dwm', 'MsMpEng', 'explorer' } | Group-Object ProcessName |
+        ForEach-Object { [pscustomobject]@{ Nome = $_.Name; GB = ($_.Group | Measure-Object PrivateMemorySize64 -Sum).Sum / 1GB } } | Sort-Object GB -Descending | Select-Object -First 3 | ForEach-Object { "$($_.Nome) $([math]::Round($_.GB, 1)) GB" }) -join ', '
+    $t = "RAM quasi finita: liberi $libera GB su $(Ram-Totale). Ne usano di più: $($g.RamPiena)"
+    if ($g.Modo -eq 'attiva') { Avvisa $t; Segna 'ram' $t 'attenzione' } else { Scrivi "  $t" }
+}
 function Ram-Libera { [math]::Round((Get-CimInstance Win32_OperatingSystem -Property FreePhysicalMemory).FreePhysicalMemory / 1MB, 1) }
 
 # Sposta fuori dalla RAM le pagine che i programmi scelti tengono ferme. Restano aperti e le riprendono quando servono.
@@ -652,9 +750,9 @@ function Alleggerisci-Ram {
         }
     }
     if (-not $elenco) { return }
-    if (-not ('ModalitaGioco.Memoria' -as [type])) { Add-Type -Namespace ModalitaGioco -Name Memoria -MemberDefinition '[DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(IntPtr h);' }
+    if (-not ('PlayHush.Memoria' -as [type])) { Add-Type -Namespace PlayHush -Name Memoria -MemberDefinition '[DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(IntPtr h);' }
     $prima = Ram-Libera; $ok = 0
-    foreach ($p in $elenco) { try { if ([ModalitaGioco.Memoria]::EmptyWorkingSet($p.Handle)) { $ok++ } } catch { } }
+    foreach ($p in $elenco) { try { if ([PlayHush.Memoria]::EmptyWorkingSet($p.Handle)) { $ok++ } } catch { } }
     Start-Sleep -Seconds 2
     Scrivi "  RAM libera: da $prima a $(Ram-Libera) GB (alleggeriti $ok programmi, nessuno chiuso)"
     Segna 'ram' "RAM libera da $prima a $(Ram-Libera) GB"
@@ -669,12 +767,12 @@ function Cartelle-RivaTuner {
         "${env:ProgramFiles(x86)}\RivaTuner Statistics Server"
     ) | Where-Object { $_ } | ForEach-Object { if ($_ -like '*.exe') { Split-Path $_ } else { "$_".TrimEnd('\') } } | Select-Object -Unique
 }
+function Versione-PresentMon($f) { if ((Split-Path $f -Leaf) -match '(\d+)\.(\d+)(\.\d+)?') { [version]$Matches[0] } else { [version]'0.0' } }
 function Trova-PresentMon {
     if ($Cfg.fotogrammi.presentMon) { if (Test-Path -LiteralPath $Cfg.fotogrammi.presentMon) { return $Cfg.fotogrammi.presentMon }; Scrivi "PresentMon non trovato in $($Cfg.fotogrammi.presentMon)"; return $null }
-    foreach ($c in Cartelle-RivaTuner) {
-        $f = Get-ChildItem "$c\Plugins\Client\PresentMonDataProvider\PresentMon-2*-x64.exe" -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
-        if ($f) { return $f.FullName }
-    }
+    # Vince la versione più recente tra quella messa nella cartella dei dati e quella di RivaTuner
+    $f = @("$Dati\PresentMon-2*-x64.exe") + @(Cartelle-RivaTuner | ForEach-Object { "$_\Plugins\Client\PresentMonDataProvider\PresentMon-2*-x64.exe" }) | ForEach-Object { Get-ChildItem $_ -ErrorAction SilentlyContinue } | Sort-Object { Versione-PresentMon $_.FullName } -Descending | Select-Object -First 1
+    if ($f) { return $f.FullName }
     $cmd = Get-Command 'PresentMon*.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($cmd) { return $cmd.Source }
 }
@@ -682,17 +780,22 @@ function Trova-PresentMon {
 # Millisecondi di ogni fotogramma. Se il gioco ha più superfici si tiene quella con più fotogrammi.
 # In $script:Presentazione resta come arrivano allo schermo: direttamente («Independent Flip») o passando dal compositore di Windows («Composed»).
 function Leggi-Fotogrammi($csv) {
-    $gruppi = @{}; $modi = @{}; $iMs = -1; $iSup = -1; $script:Presentazione = ''
+    $gruppi = @{}; $modi = @{}; $somme = @{}; $iMs = -1; $iSup = -1; $script:Presentazione = ''; $script:Campione = $null
+    $fl = [Globalization.NumberStyles]::Float; $inv = [cultureinfo]::InvariantCulture; $x = 0.0
     $r = New-Object IO.StreamReader $csv
     try {
         $testa = "$($r.ReadLine())".Split(',')
         $iMs = [array]::IndexOf($testa, 'MsBetweenPresents'); $iSup = [array]::IndexOf($testa, 'SwapChainAddress'); $iModo = [array]::IndexOf($testa, 'PresentMode')
+        $iGpu = [array]::IndexOf($testa, 'MsGPUBusy'); $iCpu = [array]::IndexOf($testa, 'MsCPUBusy'); $iSim = [array]::IndexOf($testa, 'MsBetweenSimulationStart')
         if ($iMs -lt 0 -or $iSup -lt 0) { return @() }
         while ($null -ne ($riga = $r.ReadLine())) {
             $c = $riga.Split(','); $ms = 0.0
             if ($c.Length -ne $testa.Length -or -not [double]::TryParse($c[$iMs], 'Float', [cultureinfo]::InvariantCulture, [ref]$ms) -or $ms -le 0) { continue }
-            if (-not $gruppi.ContainsKey($c[$iSup])) { $gruppi[$c[$iSup]] = New-Object Collections.Generic.List[double] }
-            $gruppi[$c[$iSup]].Add($ms)
+            if (-not $gruppi.ContainsKey($c[$iSup])) { $gruppi[$c[$iSup]] = New-Object Collections.Generic.List[double]; $somme[$c[$iSup]] = New-Object double[] 5 }
+            $gruppi[$c[$iSup]].Add($ms); $s = $somme[$c[$iSup]]; $s[0] += $ms
+            if ($iGpu -ge 0 -and [double]::TryParse($c[$iGpu], $fl, $inv, [ref]$x)) { $s[1] += $x }
+            if ($iCpu -ge 0 -and [double]::TryParse($c[$iCpu], $fl, $inv, [ref]$x)) { $s[2] += $x }
+            if ($iSim -ge 0 -and [double]::TryParse($c[$iSim], $fl, $inv, [ref]$x) -and $x -gt 0) { $s[3] += $x; $s[4]++ }
             if ($iModo -ge 0) { $modi["$($c[$iSup])|$($c[$iModo])"]++ }
         }
     } finally { $r.Dispose() }
@@ -700,6 +803,12 @@ function Leggi-Fotogrammi($csv) {
     $sup = ($gruppi.GetEnumerator() | Sort-Object { $_.Value.Count } -Descending | Select-Object -First 1).Key
     $m = $modi.GetEnumerator() | Where-Object { $_.Key -like "$sup|*" } | Sort-Object Value -Descending | Select-Object -First 1
     if ($m) { $script:Presentazione = $m.Key.Split('|')[1] }
+    $s = $somme[$sup]
+    if ($s[1] -gt 0) {
+        # Fotogrammi veri: quelli in cui il gioco ha calcolato una scena nuova. Valgono solo se coprono quasi tutto il tempo misurato.
+        $veri = if ($s[4] -ge 50 -and $s[3] / $s[0] -gt 0.8 -and $s[3] / $s[0] -lt 1.2) { [math]::Round(1000 * $s[4] / $s[3], 1) } else { 0 }
+        $script:Campione = [pscustomobject]@{ Ms = $s[0]; Video = [math]::Min(100, 100 * $s[1] / $s[0]); Processore = [math]::Min(100, 100 * $s[2] / $s[0]); Veri = $veri }
+    }
     return $gruppi[$sup].ToArray()
 }
 
@@ -710,7 +819,28 @@ function Conti-Fotogrammi([double[]]$ms) {
     $tot = 0.0; foreach ($x in $o) { $tot += $x }
     $n = [math]::Ceiling($o.Count * 0.01); $lenti = 0.0; for ($i = 0; $i -lt $n; $i++) { $lenti += $o[$i] }
     $soglia = [math]::Max(20, 2.5 * $o[[int]($o.Count / 2)]); $scatti = 0; foreach ($x in $o) { if ($x -lt $soglia) { break }; $scatti++ }
-    [pscustomobject]@{ Fps = [math]::Round(1000 * $o.Count / $tot, 1); Low1 = [math]::Round(1000 * $n / $lenti, 1); PeggioreMs = [math]::Round($o[0], 1); ScattiAlMinuto = [math]::Round($scatti / ($tot / 60000), 2) }
+    [pscustomobject]@{ Fps = [math]::Round(1000 * $o.Count / $tot, 1); Low1 = [math]::Round(1000 * $n / $lenti, 1); PeggioreMs = [math]::Round($o[0], 1); Dispersione = 100 * ($o[[int][math]::Floor($o.Count * 0.25)] - $o[[int][math]::Floor($o.Count * 0.75)]) / $o[[int]($o.Count / 2)]; ScattiAlMinuto = [math]::Round($scatti / ($tot / 60000), 2) }
+}
+
+# Limiti di FPS conosciuti, dal più basso: RivaTuner, Pannello NVIDIA e, per ultimo, lo schermo
+function Limiti-Fps($nv, $rivaTuner, $hz = 0) {
+    $n = (Valore-Nv $nv $NvLimite) -band 0x3FF
+    @(if ($rivaTuner) { [pscustomobject]@{ Dove = 'RivaTuner'; Fps = $rivaTuner } }; if ($n) { [pscustomobject]@{ Dove = 'nel Pannello NVIDIA'; Fps = $n } }; if ($hz) { [pscustomobject]@{ Dove = 'dello schermo'; Fps = $hz } }) | Sort-Object Fps
+}
+
+# Che cosa ha tenuto fermi gli FPS in un campione. Soglie prese da misure vere:
+#   frena la scheda: scheda 100%, processore 2-5% | frena il processore: 68% e 99% | limite: tempi tutti uguali e processore che aspetta
+function Trova-Freno($campione, $conta, $limiti) {
+    if (-not $campione -or -not $conta) { return '' }
+    $pieno = $campione.Video -ge 97 -and $campione.Processore -lt 30
+    if (-not $pieno) {
+        foreach ($l in $limiti) { if ($conta.Fps -ge $l.Fps * 0.97 -and $conta.Fps -le $l.Fps * 1.015) { return "limite $($l.Fps) $($l.Dove)" } }
+        if ($conta.Dispersione -lt 4) { foreach ($n in 30, 40, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 180, 240) { if ([math]::Abs($conta.Fps / $n - 1) -lt 0.015) { return "limite $n" } } }
+    }
+    if ($campione.Video -ge 92) { return 'scheda video' }
+    # Con i fotogrammi generati il tempo del processore è quello di chi li distribuisce, non del gioco: basta che la scheda aspetti
+    if ($campione.Video -lt 90 -and ($campione.Processore -ge 60 -or ($campione.Veri -and $campione.Veri -lt $conta.Fps * 0.8))) { return 'processore' }
+    return 'misto'
 }
 
 # Un campione ogni tanto: registrare sempre peserebbe decine di MB all'ora. Il file grezzo si cancella appena letto.
@@ -720,27 +850,35 @@ function Misura-Fotogrammi($g) {
         if (-not $g.Pm.HasExited) { return }
         $csv = $g.PmFile
         try {
-            if (Test-Path -LiteralPath $csv) { $f = @(Leggi-Fotogrammi $csv); if ($f.Count) { $g.Ms.AddRange([double[]]$f); $g.Ultima = Conti-Fotogrammi $f; $g.Presentazione = $script:Presentazione; Controlla-Presentazione $g; Pubblica } }
+            # Un programma che si chiude fa scattare il gioco per colpa nostra: quel campione non racconta la partita
+            if ($script:UltimaChiusura -gt $g.PmInizio) { Scrivi '  Misura scartata: si stavano chiudendo dei programmi'; $g.PmProssimo = Get-Date }
+            elseif (Test-Path -LiteralPath $csv) { $f = @(Leggi-Fotogrammi $csv); if ($f.Count) { $g.Ms.AddRange([double[]]$f); $g.Ultima = Conti-Fotogrammi $f; $g.Presentazione = $script:Presentazione; Aggiungi-Campione $g $script:Campione $g.Ultima; Controlla-Presentazione $g; Pubblica } }
             elseif ($g.Pm.ExitCode -ne 0 -and -not $script:PmMuto) { Scrivi '  PresentMon non ha registrato: serve far parte del gruppo «Performance Log Users» (vedi README)'; $script:PmMuto = $true }
         } catch { Scrivi "  fotogrammi non letti: $($_.Exception.Message)" }
         Remove-Item -LiteralPath $csv -ErrorAction SilentlyContinue
         $g.Pm = $null
-    } elseif ((Get-Date) -ge $g.PmProssimo) {
-        $g.PmProssimo = (Get-Date).AddSeconds($Cfg.fotogrammi.ogniSecondi)
+    } elseif ((Get-Date) -ge $g.PmProssimo -and (Get-Date) -ge $script:UltimaChiusura.AddSeconds(20)) {
+        $g.PmInizio = Get-Date; $g.PmProssimo = (Get-Date).AddSeconds($Cfg.fotogrammi.ogniSecondi)
         $g.PmFile = "$Dati\fotogrammi-$($g.Id).csv"
         Remove-Item -LiteralPath $g.PmFile -ErrorAction SilentlyContinue
         try {
-            $g.Pm = Start-Process $script:PresentMon "--process_id $($g.Id) --output_file `"$($g.PmFile)`" --timed $([int]$Cfg.fotogrammi.durataSecondi) --terminate_after_timed --no_console_stats --session_name ModalitaGiocoAI --stop_existing_session" -WindowStyle Hidden -PassThru
+            $g.Pm = Start-Process $script:PresentMon "--process_id $($g.Id) --output_file `"$($g.PmFile)`" --timed $([int]$Cfg.fotogrammi.durataSecondi) --terminate_after_timed --no_console_stats$(if ((Versione-PresentMon $script:PresentMon) -ge [version]'2.4') { ' --track_pc_latency' }) --session_name PlayHush --stop_existing_session" -WindowStyle Hidden -PassThru
             [void]$g.Pm.Handle   # senza, PowerShell 5.1 perde il codice di uscita
         } catch { Scrivi "  PresentMon non parte: $($_.Exception.Message)"; $script:PresentMon = $null }
     }
+}
+
+function Aggiungi-Campione($g, $campione, $conta) {
+    if (-not $campione -or -not $conta) { return }
+    if ($null -eq $g.Limiti) { $hz = (Get-CimInstance Win32_VideoController -Property CurrentRefreshRate -ErrorAction SilentlyContinue | Measure-Object CurrentRefreshRate -Maximum).Maximum; $g.Limiti = @(Limiti-Fps (Leggi-Nvidia) (Limite-RivaTuner) ([int]$hz)) }
+    $g.Campioni.Add([pscustomobject]@{ Ms = $campione.Ms; Video = $campione.Video; Processore = $campione.Processore; Veri = $campione.Veri; Fps = $conta.Fps; Freno = Trova-Freno $campione $conta $g.Limiti })
 }
 
 function Chiudi-Misura($g) {
     if (-not $g.Pm) { return }
     if (-not $g.Pm.HasExited) {
         # Chiede a PresentMon di fermarsi per bene, così il file è completo
-        Start-Process $script:PresentMon '--terminate_existing_session --session_name ModalitaGiocoAI' -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue
+        Start-Process $script:PresentMon '--terminate_existing_session --session_name PlayHush' -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue
         if (-not $g.Pm.WaitForExit(5000)) { try { $g.Pm.Kill() } catch { } }
     }
     Misura-Fotogrammi $g
@@ -760,7 +898,7 @@ function Nuova-Partita($t) {
         Watt = New-Object Collections.Generic.List[double]; Limite = New-Object Collections.Generic.List[double]; Gradi = New-Object Collections.Generic.List[double]
         Video = New-Object Collections.Generic.List[double]; Ram = New-Object Collections.Generic.List[double]; Ms = New-Object Collections.Generic.List[double]
         Ultima = $null; Titolo = Titolo-Gioco $t.Percorso $t.Nome; LiberatiGB = 0.0; Sfondo = 0; PiccoGB = 0.0; ModelliRimasti = $false; Foto = $null; FotoOra = $null; Conta = @{}; Frenati = @{}
-        Pm = $null; PmFile = ''; PmProssimo = (Get-Date).AddSeconds([math]::Min(60, $Cfg.fotogrammi.ogniSecondi))
+        Campioni = New-Object Collections.Generic.List[object]; Limiti = $null; VideoTotale = 0; RamPiena = ''; Pm = $null; PmFile = ''; PmInizio = Get-Date; PmProssimo = (Get-Date).AddSeconds([math]::Min(60, $Cfg.fotogrammi.ogniSecondi))
     }
 }
 
@@ -768,25 +906,31 @@ function Entra-In-Gioco($g, $descr) {
     Scrivi "GIOCO rilevato: $descr - modo $($g.Modo)"
     $script:Fatto = @{}; $script:OllamaMuto = $false; $script:ComfyLiberato = $false; $script:PmMuto = $false
     if ($g.Modo -ne 'attiva') { if (Test-Path -LiteralPath $FileStato) { $null = Ripristina }; try { Controlla-Disco $g } catch { Scrivi "  disco non controllato: $($_.Exception.Message)" }; return }   # la misura «senza» deve partire dal PC com'è di solito
-    if (-not (Test-Path -LiteralPath $FileStato)) { Salva-Stato @{ contenitori = @(); priorita = @() } }
+    if (-not (Test-Path -LiteralPath $FileStato)) { Salva-Stato @{ contenitori = @(); priorita = @() } }; $script:InAttesa = @()
     # Il gioco non si tocca mai. Unica eccezione: se prima di riconoscerlo era stato frenato come un programma qualsiasi, gli si ridà ciò che gli era stato tolto
     $s = Leggi-Stato
     if (@($s.priorita | Where-Object { $_.id -eq $g.Id }).Count) { Rimetti-Priorita @($g.Id) }
     if (@($s.core | Where-Object { $_.id -eq $g.Id }).Count) { Rimetti-Core { $_.id -eq $g.Id } }
     # Un errore in un passo non deve saltare gli altri
-    foreach ($passo in { Bilancia $g }, { Svuota-Ollama $g }, { Svuota-ComfyUI }, { Chiudi-Programmi }, { Ferma-Contenitori }, { Rallenta-Fissi }, { Frena-Sfondo $g }, { Cambia-Piano }, { Alleggerisci-Ram }, { Controlla-Potenza }, { Controlla-Disco $g }) {
+    foreach ($passo in { Bilancia $g }, { Svuota-Ollama $g }, { Svuota-ComfyUI }, { Ferma-Contenitori }, { Rallenta-Fissi }, { Frena-Sfondo $g }, { Cambia-Piano }, { Controlla-Potenza }, { Chiudi-Programmi $g }, { Alleggerisci-Ram }, { Controlla-Disco $g }) {
         try { & $passo; Pubblica } catch { Scrivi "  errore in «$("$passo".Trim())»: $($_.Exception.Message)" }
     }
 }
 
+function Annota-Nere {
+    if (-not $script:Chiusi) { return }
+    $n = @([PlayHush.Chiusura]::Nascoste()); $si = @($n | Where-Object { $_[0] -ne '?' })
+    if ($si) { Scrivi "  Nascoste $($si.Count) finestre nere comparse durante le chiusure: $(@($si | Select-Object -Unique) -join ', ')" }
+    if ($si.Count -lt $n.Count) { Scrivi '  Un Terminale aperto durante le chiusure è rimasto aperto: ridotto a icona' }
+}
 function Controllo-Minuto($g, $uso) {
     $g.UltimoControllo = Get-Date
     $s = Stato-Scheda
-    if ($s) { $g.Watt.Add($s.Watt); $g.Limite.Add($s.Limite); $g.Gradi.Add($s.Gradi); $g.Video.Add($s.UsataGB) }
+    if ($s) { $g.Watt.Add($s.Watt); $g.Limite.Add($s.Limite); $g.Gradi.Add($s.Gradi); $g.Video.Add($s.UsataGB); $g.VideoTotale = $s.TotaleGB }
     $g.PiccoGB = [math]::Max($g.PiccoGB, (Memoria-Video-Gioco $g.Id))
-    $g.Ram.Add((Ram-Libera))
+    $libera = Ram-Libera; $g.Ram.Add($libera); Controlla-Ram $g $libera
     if ($uso[$g.Id] -ge 10) { $g.UltimoUso = Get-Date }
-    if ($g.Modo -eq 'attiva') { Svuota-Ollama $g; Svuota-ComfyUI; Ferma-Contenitori; Frena-Sfondo $g }
+    if ($g.Modo -eq 'attiva') { Svuota-Ollama $g; Svuota-ComfyUI; Ferma-Contenitori; Frena-Sfondo $g; if ($script:InAttesa) { Chiudi-Programmi $g $script:InAttesa } }
 }
 
 # $true solo quando è davvero tutto a posto; altrimenti si riprova al giro dopo (Docker all'avvio ci mette un po')
@@ -809,28 +953,104 @@ function Media($n) { if ($n.Count) { [math]::Round(($n | Measure-Object -Average
 function Massimo($n) { if ($n.Count) { ($n | Measure-Object -Maximum).Maximum } else { '' } }
 function Minimo($n) { if ($n.Count) { ($n | Measure-Object -Minimum).Minimum } else { '' } }
 
+# Mette insieme i campioni: ognuno pesa per quanto è durato, così un menu non decide per tutta la partita
+function Diagnosi($g) {
+    $r = @{ Video = ''; Processore = ''; Veri = ''; Freno = '' }; $tot = ($g.Campioni | Measure-Object Ms -Sum).Sum
+    if (-not $tot) { return $r }
+    $r.Video = [math]::Round(($g.Campioni | ForEach-Object { $_.Video * $_.Ms } | Measure-Object -Sum).Sum / $tot)
+    $r.Processore = [math]::Round(($g.Campioni | ForEach-Object { $_.Processore * $_.Ms } | Measure-Object -Sum).Sum / $tot)
+    $v = @($g.Campioni | Where-Object Veri); $msV = ($v | Measure-Object Ms -Sum).Sum
+    if ($msV -ge $tot * 0.5) { $r.Veri = [math]::Round(($v | ForEach-Object { $_.Veri * $_.Ms } | Measure-Object -Sum).Sum / $msV, 1) }
+    $primo = $g.Campioni | Group-Object Freno | ForEach-Object { [pscustomobject]@{ Nome = $_.Name; Ms = ($_.Group | Measure-Object Ms -Sum).Sum } } | Sort-Object Ms -Descending | Select-Object -First 1
+    $r.Freno = if ($g.VideoTotale -and (Massimo $g.Video) -ge $g.VideoTotale * 0.96) { 'memoria video' } elseif ($primo.Ms -ge $tot * 0.5) { $primo.Nome } else { 'misto' }
+    return $r
+}
+
+# Freno in parole, con un solo consiglio
+function Spiega-Freno($riga) {
+    $e = { param($nome, $testo) [pscustomobject]@{ Nome = $nome; Testo = $testo } }
+    # Dati che si contraddicono: scheda occupata ma con pochi watt, oppure scheda quasi ferma. Meglio «forse» e una prova che decide
+    $prova = 'Per saperlo fermati in un punto affollato e passa a un DLSS più veloce: se gli FPS salgono bene frena la scheda video, se restano uguali no.'
+    $w = Numero $riga.WattMedi; $lim = Numero $riga.LimiteWattMinimo; $occ = Numero $riga.OccupazioneVideo
+    if ("$($riga.Freno)" -eq 'scheda video' -and $w -and $lim -and $w -lt $lim * 0.6) {
+        # Con i fotogrammi generati l'occupazione misurata è alta anche quando la scheda aspetta: provato cambiando DLSS nello stesso punto, gli FPS non sono saliti
+        $v = Numero $riga.FpsVeri; if ($v -and $v -lt (Numero $riga.FpsMedi) * 0.8) { return & $e 'Forse il processore' "La scheda video consuma poco e con i fotogrammi generati sembra più occupata di quanto sia. Riduci folla, traffico e distanza visiva. $prova" }
+        return & $e 'Forse la scheda video' "Risulta occupata, ma consuma poco: potrebbe aspettare il processore. $prova"
+    }
+    if ("$($riga.Freno)" -eq 'processore' -and "$($riga.OccupazioneVideo)" -and $occ -lt 30) { return & $e 'Forse il processore' "La scheda video lavora pochissimo: può essere il processore, oppure un limite dentro il gioco. $prova" }
+    switch -Wildcard ("$($riga.Freno)") {
+        'scheda video'  { & $e 'La scheda video' 'È lei che decide gli FPS, com''è normale nei giochi pesanti. Per averne di più scegli un DLSS più veloce, per esempio da Qualità a Bilanciato.' }
+        'processore'    { & $e 'Il processore' 'La scheda video aspetta, quindi abbassare DLSS o risoluzione aiuta poco. Riduci folla, traffico e distanza visiva. Se gli FPS restano sempre sullo stesso numero, è invece un limite dentro il gioco.' }
+        'memoria video' { & $e 'La memoria video' 'È quasi piena, e quando finisce arrivano gli scatti. Abbassa di un gradino la qualità delle texture.' }
+        'limite *'      { $p = "$($riga.Freno)".Split(' ', 3); & $e "Un limite a $($p[1]) FPS" $(if ($p[2] -eq 'dello schermo') { 'Gli FPS arrivano già al massimo dello schermo: puoi alzare la qualità.' } elseif ($p[2]) { "È impostato $(if ($p[2] -eq 'RivaTuner') { 'in RivaTuner' } else { $p[2] }). Se non lo vuoi, toglilo lì." } else { 'I tempi sono troppo regolari per essere un caso: cerca un limite di FPS nelle opzioni del gioco.' }) }
+        'misto'         { & $e 'Nessun freno netto' 'Scheda video e processore si alternano: non c''è una sola impostazione da cambiare.' }
+        default         { & $e '' '' }
+    }
+}
+
+function Righe-Partita($r) {
+    $n = { param($x) "$x" -replace '\.', ',' }
+    if ("$($r.FpsMedi)") {
+        $v = Numero $r.FpsVeri
+        "FPS: $(& $n $r.FpsMedi) in media, $(& $n $r.Fps1Low) nell'1% più lento$(if ($v -and $v -lt (Numero $r.FpsMedi) * 0.8) { ". Quelli veri sono $(& $n $r.FpsVeri), gli altri li genera la scheda" })"
+        "Scatti: $(& $n $r.ScattiAlMinuto) al minuto, il fotogramma peggiore è durato $(& $n $r.FotogrammaPeggioreMs) ms"
+    } else { 'FPS non misurati' }
+    if ("$($r.WattMedi)") { "Scheda video: $(if ("$($r.OccupazioneVideo)") { "occupata al $($r.OccupazioneVideo)%, " })$(& $n $r.WattMedi) W in media su $(& $n $r.LimiteWattMinimo), massimo $(& $n $r.GradiMassimi) °C" }
+    if ("$($r.RamLiberaMinimaGB)") { "Memoria: video fino a $(& $n $r.MemoriaVideoMassimaGB) GB, RAM libera scesa a $(& $n $r.RamLiberaMinimaGB) GB$(if ("$($r.RamPiena)") { " ($($r.RamPiena))" })" }
+    if ("$($r.Controller)") { "Controller: scollegato alle $($r.Controller). Di solito è la batteria, il segnale o lo spegnimento automatico" }
+}
+
+# Scrive tutto il file in un colpo solo: se salta la corrente resta quello di prima
+function Riscrivi-Partite($righe) {
+    $righe | Export-Csv -LiteralPath "$FilePartite.nuovo" -NoTypeInformation -Delimiter ';' -Encoding UTF8
+    Move-Item -LiteralPath "$FilePartite.nuovo" $FilePartite -Force
+}
+
+# Orari in cui un controller si è scollegato. Vale per quelli USB o con ricevitore USB: gli altri Windows non li segna qui
+function Segnato-Controller($vidPid) {
+    foreach ($r in 'USB', 'HID') { if (Test-Path -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Enum\$r\$vidPid&IG_00") { return $true } }
+    foreach ($r in 'HKCU:', 'HKLM:') {
+        $k = Get-Item -LiteralPath "$r\SYSTEM\CurrentControlSet\Control\MediaProperties\PrivateProperties\Joystick\OEM\$vidPid" -ErrorAction SilentlyContinue
+        if ($k -and "$($k.GetValue('OEMName'))" -match 'controller|gamepad|joystick|wheel') { return $true }
+    }
+    return $false
+}
+function Scollegamenti-Controller($dal) {
+    $noti = @{}
+    $ore = foreach ($e in Eventi-Scollegamento $dal | Sort-Object Ora) {
+        if ($e.Dispositivo -notmatch 'VID_[0-9A-F]{4}&PID_[0-9A-F]{4}') { continue }
+        $v = $Matches[0]; if (-not $noti.ContainsKey($v)) { $noti[$v] = Segnato-Controller $v }
+        if ($noti[$v]) { $e.Ora.ToString('HH:mm') }
+    }
+    @($ore | Select-Object -Unique) -join ', '
+}
+
 function Finisci-Partita($g) {
     try { Chiudi-Misura $g } catch { Scrivi "  misura non chiusa: $($_.Exception.Message)" }
-    $c = Conti-Fotogrammi $g.Ms.ToArray()
+    $c = Conti-Fotogrammi $g.Ms.ToArray(); $d = Diagnosi $g
+    $pad = try { Scollegamenti-Controller $g.Inizio } catch { Scrivi "  controller non controllato: $($_.Exception.Message)"; '' }
     $riga = [pscustomobject][ordered]@{
         Inizio = $g.Inizio.ToString('yyyy-MM-dd HH:mm'); Gioco = $g.Nome; Modo = $g.Modo; Minuti = [math]::Round(((Get-Date) - $g.Inizio).TotalMinutes, 1)
         FpsMedi = $c.Fps; Fps1Low = $c.Low1; FotogrammaPeggioreMs = $c.PeggioreMs; ScattiAlMinuto = $c.ScattiAlMinuto; FotogrammiMisurati = $g.Ms.Count
         WattMedi = Media $g.Watt; LimiteWattMinimo = Minimo $g.Limite; GradiMassimi = Massimo $g.Gradi
         MemoriaVideoMassimaGB = Massimo $g.Video; MemoriaVideoGiocoGB = $g.PiccoGB; RamLiberaMinimaGB = Minimo $g.Ram; Titolo = $g.Titolo; Presentazione = $g.Presentazione
+        FpsVeri = $d.Veri; OccupazioneVideo = $d.Video; OccupazioneProcessore = $d.Processore; Freno = $d.Freno; RamPiena = $g.RamPiena; Controller = $pad; Nota = ''
     }
-    Scrivi ('  Rapporto: ' + (($riga.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ', '))
+    Scrivi "  Rapporto di $($g.Titolo): $($riga.Minuti) minuti, $(if ($g.Modo -eq 'attiva') { 'con' } else { 'senza' }) interventi"
+    foreach ($t in Righe-Partita $riga) { Scrivi "    $t" }
+    $f = Spiega-Freno $riga; if ($f.Nome) { Scrivi "    Cosa frenava: $($f.Nome.ToLower()). $($f.Testo)" }
     # File di una versione precedente: si aggiungono una volta sola le colonne che mancano
     if (Test-Path -LiteralPath $FilePartite) {
-        $testa = "$(Get-Content -LiteralPath $FilePartite -TotalCount 1 -Encoding UTF8)"; $mancano = @('Titolo', 'Presentazione' | Where-Object { $testa -notlike "*$_*" })
+        $testa = "$(Get-Content -LiteralPath $FilePartite -TotalCount 1 -Encoding UTF8)" -replace '"' -split ';'; $mancano = @($riga.PSObject.Properties.Name | Where-Object { $_ -notin $testa })
         if ($mancano) {
             $v = @(Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8)
-            foreach ($x in $v) { foreach ($c in $mancano) { $x | Add-Member -NotePropertyName $c -NotePropertyValue $(if ($c -eq 'Titolo') { $x.Gioco } else { '' }) } }
-            $v | Export-Csv -LiteralPath $FilePartite -NoTypeInformation -Delimiter ';' -Encoding UTF8
+            foreach ($x in $v) { foreach ($k in $mancano) { $x | Add-Member -NotePropertyName $k -NotePropertyValue $(if ($k -eq 'Titolo') { $x.Gioco } else { '' }) } }
+            Riscrivi-Partite $v
         }
     }
     $riga | Export-Csv -LiteralPath $FilePartite -Append -NoTypeInformation -Delimiter ';' -Encoding UTF8
     try { Impara-Memoria $g } catch { Scrivi "  memoria del gioco non salvata: $($_.Exception.Message)" }
-    if ($Cfg.notificaFine -and $c) { Notifica "$($g.Titolo): $($riga.Minuti) minuti, $($c.Fps) FPS medi, 1% low $($c.Low1)" }
+    if ($Cfg.notificaFine -and $c) { Notifica "$($g.Titolo): $($riga.Minuti) minuti, $(if ("$($riga.FpsVeri)" -and $riga.FpsVeri -lt $c.Fps * 0.8) { "$($riga.FpsVeri) FPS veri, $($c.Fps) con quelli generati" } else { "$($c.Fps) FPS medi" })$(if ($f.Nome) { ". Cosa frenava: $($f.Nome.ToLower())" })$(if ($pad) { ". Controller scollegato alle $pad" })$(if (@((Leggi-Stato).programmi).Count) { ". Tra $($Cfg.attesaRipristino) secondi riapro i programmi chiusi" })" }
 }
 
 # ---------- Confronto tra partite ----------
@@ -851,6 +1071,39 @@ function Confronta-Partite($partite) {
         else { 'nessuna differenza chiara' }
         [pscustomobject]@{ Gioco = $g.Name; Titolo = $(if ($g.Group[-1].Titolo) { $g.Group[-1].Titolo } else { $g.Name }); Con = Mediana $con; Senza = Mediana $senza; Differenza = $diff; Esito = $esito }
     }
+}
+
+# Prima e dopo un cambiamento scritto da chi gioca. La nota vale da quella partita in poi, fino alla nota successiva.
+function Prima-Dopo($partite, $i) {
+    $ora = $partite[$i]; $note = $false
+    $stesse = @(for ($k = 0; $k -le $i; $k++) { $p = $partite[$k]; if ($p.Gioco -eq $ora.Gioco -and $p.Modo -eq $ora.Modo) { if ($p.Nota) { $note = $true }; $p } })
+    if (-not $note) { return '' }
+    $da = -1; $prima0 = 0
+    for ($k = $stesse.Count - 1; $k -ge 0; $k--) { if ("$($stesse[$k].Nota)") { if ($da -lt 0) { $da = $k } else { $prima0 = $k; break } } }
+    $buone = { param($l) @($l | Where-Object { (Numero $_.Minuti) -ge 5 -and (Numero $_.Fps1Low) }) }
+    $a = @(if ($da -gt 0) { & $buone $stesse[$prima0..($da - 1)] }); $b = @(& $buone $stesse[$da..($stesse.Count - 1)]); $nota = $stesse[$da].Nota
+    if (-not $a) { return "«$nota»: manca una partita di prima con cui confrontare." }
+    if (-not $b) { return "«$nota»: serve una partita di almeno 5 minuti per confrontare." }
+    # Gli FPS veri solo se ci sono da tutte e due le parti: altrimenti si confronterebbero fotogrammi generati e no
+    $campo = if (@($a + $b | Where-Object { -not (Numero $_.FpsVeri) }).Count) { 'FpsMedi' } else { 'FpsVeri' }
+    $esito = foreach ($m in $campo, 'Fps1Low') {
+        $x = @($a | ForEach-Object { Numero $_.$m }); $y = @($b | ForEach-Object { Numero $_.$m }); $d = 100 * ((Mediana $y) / (Mediana $x) - 1)
+        $sx = $x | Measure-Object -Minimum -Maximum; $sy = $y | Measure-Object -Minimum -Maximum; $poche = $x.Count -lt 2 -or $y.Count -lt 2
+        [pscustomobject]@{ Da = [math]::Round((Mediana $x)); A = [math]::Round((Mediana $y)); Segno = [math]::Sign($d); Poche = $poche; Chiaro = $(if ($poche) { [math]::Abs($d) -ge 10 } else { [math]::Abs($d) -ge 3 -and ($sy.Minimum -gt $sx.Maximum -or $sy.Maximum -lt $sx.Minimum) }) }
+    }
+    $segni = @($esito | Where-Object Chiaro | ForEach-Object Segno | Select-Object -Unique)
+    $dice = if (-not $segni) { 'differenza troppo piccola per dire che serve' } elseif ($segni.Count -gt 1) { 'da una parte meglio e dall''altra peggio' } else { "$(if ($esito[0].Poche) { 'sembra ' })$(if ($segni[0] -gt 0) { 'meglio' } else { 'peggio' })$(if ($esito[0].Poche) { ', ma serve almeno un''altra partita per parte' })" }
+    "«$nota»: $dice. FPS da $($esito[0].Da) a $($esito[0].A), 1% più lento da $($esito[1].Da) a $($esito[1].A)."
+}
+
+# Chiave = inizio|gioco. Il testo finisce in un file che si apre con Excel: niente a capo e niente formule.
+function Scrivi-Nota($chiave, $testo) {
+    $t = ("$testo" -replace '\s+', ' ').Trim() -replace '^[=+\-@\s]+'; if ($t.Length -gt 120) { $t = $t.Substring(0, 120) }
+    $v = @(Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8); $x = @($v | Where-Object { "$($_.Inizio)|$($_.Gioco)" -eq $chiave })[-1]
+    if (-not $x) { throw 'partita non trovata' }
+    # Un file della versione precedente non ha ancora la colonna: Export-Csv segue le colonne della prima riga
+    foreach ($r in $v) { if (-not $r.PSObject.Properties['Nota']) { $r | Add-Member -NotePropertyName Nota -NotePropertyValue '' } }
+    $x.Nota = $t; Riscrivi-Partite $v
 }
 
 # ---------- Dischi USB: sola lettura ----------
@@ -912,8 +1165,8 @@ function Controlla-Disco($g) {
 
 # Impostazioni globali del Pannello NVIDIA: @{ codice = valore }. Mancano quelle mai cambiate. $null senza driver NVIDIA.
 function Leggi-Nvidia {
-    if (-not ('ModalitaGioco.Nvidia' -as [type])) { return $null }
-    try { $r = [ModalitaGioco.Nvidia]::Impostazioni() } catch { return $null }
+    if (-not ('PlayHush.Nvidia' -as [type])) { return $null }
+    try { $r = [PlayHush.Nvidia]::Impostazioni() } catch { return $null }
     if (-not $r) { return $null }
     $h = @{}; foreach ($k in $r.Keys) { $h[[int]$k] = [int]$r[$k] }; return $h
 }
@@ -947,8 +1200,7 @@ function Avvisi-Schermo($hz, $nv, $mpoSpento, $rivaTuner, $ultima) {
         & $e 'MPO' 'info' 'È spento: di solito si fa contro lo sfarfallio. Però i giochi in finestra senza bordi passano dal compositore di Windows, e lì G-Sync impostato «solo a schermo intero» non lavora.'; $dati++
     }
     if ($gsync -and (Valore-Nv $nv $NvVSync) -eq $VSyncNo) { & $e 'V-Sync con G-Sync' 'info' 'Nel Pannello NVIDIA V-Sync è disattivata. Va bene se cerchi la risposta più rapida. Se vedi righe orizzontali, attivala lì e lasciala spenta nei giochi.'; $dati++ }
-    $limiti = @(if ($rivaTuner) { [pscustomobject]@{ Dove = 'RivaTuner'; Fps = $rivaTuner } }; $n = (Valore-Nv $nv $NvLimite) -band 0x3FF; if ($n) { [pscustomobject]@{ Dove = 'nel Pannello NVIDIA'; Fps = $n } }) | Sort-Object Fps
-    $l = @($limiti)[0]
+    $l = @(Limiti-Fps $nv $rivaTuner)[0]
     if ($l -and $hz -and $l.Fps -lt $hz * 0.75) {
         & $e 'Limite di FPS' 'attenzione' "$(if ($l.Dove -eq 'RivaTuner') { 'RivaTuner ferma' } else { 'Il Pannello NVIDIA ferma' }) i giochi a $($l.Fps) FPS, ma lo schermo arriva a $hz Hz. Se l'hai scelto tu, per esempio per tenerli costanti, va bene così. Altrimenti stai perdendo fluidità."; $dati++
     }

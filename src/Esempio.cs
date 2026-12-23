@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Web.Script.Serialization;
 
-namespace ModalitaGioco
+namespace PlayHush
 {
     // Dati inventati per provare la finestra e fare le immagini della documentazione (--demo, --foto). Non toccano il PC.
     static class Esempio
@@ -11,7 +11,10 @@ namespace ModalitaGioco
         public const string Registro = "2026-01-10 21:02:11 GIOCO rilevato: esempio (78%, cartella di giochi) - modo attiva\n2026-01-10 21:02:12   Ollama: tolto modello-esempio:7b (4.7 GB di memoria video)\n2026-01-10 21:02:14   Priorità al gioco: 64 processi in background passano dopo\n2026-01-10 21:02:16   RAM libera: da 14.1 a 16.8 GB (alleggeriti 9 programmi, nessuno chiuso)\n2026-01-10 21:02:17   Scheda video: Profilo 1 attivo e verificato, limite 220 W\n2026-01-10 22:31:40 Gioco chiuso\n2026-01-10 22:32:44 Ripristino completato";
 
         static object Fatto(string t) { return new { Testo = t, Esito = "ok" }; }
-        static object Partita(string q, string g, string m, int min, double f, double l, double s, int c) { return new { Inizio = q, Gioco = g, Titolo = g, Modo = m, Minuti = min, FpsMedi = f, Fps1Low = l, ScattiAlMinuto = s, GradiMassimi = c }; }
+        static object Partita(string q, string g, string m, int min, double f, double l, double s, int c) { return new { Inizio = q, Gioco = g, Titolo = g, Modo = m, Minuti = min, FpsMedi = f, Fps1Low = l, ScattiAlMinuto = s, GradiMassimi = c, Freno = f > 110 ? "scheda video" : "processore",
+            FrenoNome = f > 110 ? "La scheda video" : "Il processore", FrenoTesto = f > 110 ? "È lei che decide gli FPS, com'è normale nei giochi pesanti. Per averne di più scegli un DLSS più veloce, per esempio da Qualità a Bilanciato." : "La scheda video aspetta, quindi abbassare DLSS o risoluzione aiuta poco. Riduci folla, traffico e distanza visiva. Se gli FPS restano sempre sullo stesso numero, è invece un limite dentro il gioco.",
+            Dettaglio = "FPS: " + f + " in media, " + l + " nell'1% più lento\nScatti: " + s.ToString(System.Globalization.CultureInfo.GetCultureInfo("it-IT")) + " al minuto, il fotogramma peggiore è durato 31 ms\nScheda video: occupata al 97%, 198 W in media su 220, massimo " + c + " °C\nMemoria: video fino a 7,9 GB, RAM libera scesa a 9,4 GB",
+            Nota = min == 89 ? "Ombre da Alte a Medie" : "", PrimaDopo = min == 89 ? "«Ombre da Alte a Medie»: differenza troppo piccola per dire che serve. FPS da 139 a 141, 1% più lento da 104 a 104." : "" }; }
         static object Controllo(string n, string t, string e = "ok", string a = "", string o = "") { return new { Nome = n, Testo = t, Esito = e, Apri = a, Obiettivo = o }; }
         static object Consiglio(string n, string t, string e = "ok") { return Controllo(n, t, e, "", "equilibrato"); }
 

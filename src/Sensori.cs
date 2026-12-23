@@ -4,7 +4,7 @@ using System.Management;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace ModalitaGioco
+namespace PlayHush
 {
     public class Lettura
     {

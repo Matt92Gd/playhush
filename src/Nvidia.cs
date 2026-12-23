@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
-namespace ModalitaGioco
+namespace PlayHush
 {
     // Impostazioni globali del Pannello NVIDIA, lette dal driver. Sola lettura: qui non esiste nessuna funzione che scrive.
     public static class Nvidia

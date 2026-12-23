@@ -1,4 +1,4 @@
-# Modalità Gioco: istruzioni per chi ci lavora
+# PlayHush: istruzioni per chi ci lavora
 
 Programma per Windows: un solo `.exe` in C# (finestra WPF) che contiene il motore in PowerShell 5.1, senza installazioni e senza permessi di amministratore. Tocca programmi veri mentre qualcuno gioca: prima di tutto non deve fare danni e deve saper rimettere tutto a posto.
 
@@ -11,7 +11,8 @@ Programma per Windows: un solo `.exe` in C# (finestra WPF) che contiene il motor
 - `ciclo.ps1`: ciclo principale, dati per la finestra e ordini che arrivano da lei.
 - `src/Programma.cs`: avvio, copia unica, motore in un thread separato. `Ponte` è l'unico contatto tra motore e finestra.
 - `src/Finestra.xaml`, `src/Finestra.cs`: aspetto e comportamento. `src/Sensori.cs`: letture leggere. `src/Nvidia.cs`: impostazioni del driver, in lettura. `src/Icona.cs`: icona disegnata dal codice. `src/Esempio.cs`: dati inventati.
-- `compila.ps1`: crea `ModalitaGioco.exe` (non va nella repository, si allega alla release).
+- `compila.ps1`: crea `PlayHush.exe` (non va nella repository).
+- `NOVITA.md`: una sezione `## versione` per ogni release. `.github/workflows/release.yml`: caricando il tag `vX.Y.Z` fa prove, exe, attestazione e release con quelle note. Caricare il tag significa pubblicare: solo con l'ok di chi gestisce il progetto.
 - `prove.ps1`: prove automatiche. `config.esempio.json`: configurazione di partenza.
 
 ## Regole da non rompere
@@ -28,12 +29,16 @@ Programma per Windows: un solo `.exe` in C# (finestra WPF) che contiene il motor
 - Nel README si promette solo ciò che è stato misurato. La priorità da sola non aumenta gli FPS.
 - I comandi esterni passano da `Comando`: nessuna finestra nera deve comparire sopra il gioco. A finestra nascosta non si leggono i sensori.
 - Il consumo di processore si somma per programma, non per processo: col processore pieno ogni singolo processo ne ottiene poco.
+- Le soglie di `Trova-Freno` vengono da campioni veri: si cambiano solo con altre misure. Un limite interno al gioco può sembrare il processore: il testo lo deve dire.
+- Un campione preso mentre si chiudono programmi si scarta: gli scatti li abbiamo causati noi.
+- La diagnosi si calcola a partita finita o sul campione già letto: niente letture in più mentre si gioca.
+- I programmi si chiudono solo con le buone (`src/Chiusura.cs`): niente chiusura forzata. Chi ha ancora una finestra aperta dopo la X sta chiedendo qualcosa, quindi resta. I comandi da terminale non si toccano.
 - Niente «trucchi» senza una misura che li giustifichi (pulizia della standby list, timer, core assegnati al gioco, priorità alta al gioco).
 - Nessun dato personale nella repository: nomi, percorsi del PC, configurazioni vere.
 
 ## Regole tecniche
 - File `.ps1` in **UTF-8 con BOM e fine riga CRLF**, compatibili con **Windows PowerShell 5.1**. C# fino alla **versione 5**: è quella del compilatore incluso in Windows.
-- Immagini del README: `ModalitaGioco.exe --foto cartella` (aggiungi `--chiaro` per il tema chiaro). Usano solo dati inventati.
+- Immagini del README: `PlayHush.exe --foto cartella` (aggiungi `--chiaro` per il tema chiaro). Usano solo dati inventati.
 - Dopo ogni modifica esegui tutte le prove (meno di un minuto: le tre parti girano insieme, `-Parte funzioni|programma|giro` ne esegue una sola). Usano solo una cartella temporanea:
   ```powershell
   powershell -NoProfile -ExecutionPolicy Bypass -File prove.ps1

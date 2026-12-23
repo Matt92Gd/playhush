@@ -5,7 +5,7 @@ param([ValidateSet('tutte', 'funzioni', 'programma', 'giro')][string]$Parte = 't
 $ErrorActionPreference = 'Stop'
 $qui = $PSScriptRoot
 if ($Parte -eq 'tutte') {
-    $base = Join-Path ([IO.Path]::GetTempPath()) "modalita-gioco-esiti-$PID"; [void](New-Item -ItemType Directory -Force $base)
+    $base = Join-Path ([IO.Path]::GetTempPath()) "playhush-esiti-$PID"; [void](New-Item -ItemType Directory -Force $base)
     $parti = foreach ($n in 'funzioni', 'programma', 'giro') {
         $p = Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -Command `"[Console]::OutputEncoding = [Text.Encoding]::UTF8; & '$($PSCommandPath.Replace("'", "''"))' -Parte $n; exit `$LASTEXITCODE`"" -WindowStyle Hidden -PassThru -RedirectStandardOutput "$base\$n.txt" -RedirectStandardError "$base\$n.err"
         [void]$p.Handle; [pscustomobject]@{ Nome = $n; P = $p }
@@ -22,7 +22,7 @@ if ($Parte -eq 'tutte') {
     "`n$si prove riuscite, $no fallite"
     exit $no
 }
-$tmp = Join-Path ([IO.Path]::GetTempPath()) "modalita-gioco-prove-$PID"
+$tmp = Join-Path ([IO.Path]::GetTempPath()) "playhush-prove-$PID"
 [void](New-Item -ItemType Directory -Force $tmp)
 $script:ok = 0; $script:no = 0
 function Prova($nome, [scriptblock]$corpo) { try { & $corpo; $script:ok++; "  ok   $nome" } catch { $script:no++; "  NO   $nome -> $($_.Exception.Message) (riga $($_.InvocationInfo.ScriptLineNumber))" } }
@@ -35,6 +35,7 @@ function Aspetta([scriptblock]$cond, $secondi, $cosa) { $f = (Get-Date).AddSecon
 $Dati = $tmp; $FileLog = "$tmp\log.txt"; $FilePartite = "$tmp\partite.csv"; $FileStato = "$tmp\in-gioco.flag"; $FileMemorie = "$tmp\memoria.json"; $Prova = ''
 $Cfg = Config-Base; $script:Cartelle = Trova-CartelleGiochi
 if ($Parte -eq 'funzioni') { Add-Type -Path "$qui\src\Nvidia.cs" }
+Add-Type -Path "$qui\src\Chiusura.cs"
 
 # Finto server HTTP: risponde con testi fissi e annota le richieste
 function Finto-Server([hashtable]$risposte) {
@@ -237,6 +238,47 @@ try {
             Stop-Process -Id $p.Id; $p.WaitForExit(); Salva-Stato @{ programmi = @("$tmp\$n.exe") }; Riapri-Programmi; Vero ((Get-Content $FileLog -Encoding UTF8) -like "*Riaperto $n*") 'non riaperto'; Uguale @((Leggi-Stato).programmi).Count 0
         } finally { $Cfg.chiudiProgrammi = @(); Get-Process $n -ErrorAction SilentlyContinue | Stop-Process -Force; Remove-Item $FileStato -ErrorAction SilentlyContinue }
     }
+    Prova 'chi si nasconde esce, chi ha una domanda aperta resta' {
+        $forma = 'using System;using System.Windows.Forms;class P{[STAThread]static void Main(){var f=new Form{Text="Prova",Width=200,Height=90,StartPosition=FormStartPosition.Manual,Left=5,Top=5};f.FormClosing+=(s,e)=>{if(e.CloseReason==CloseReason.UserClosing){e.Cancel=true;AZIONE}};Application.Run(f);}}'
+        try {
+            foreach ($x in @("nascosto$PID", 'f.Hide();', $false), @("domanda$PID", '', $true)) {
+                Add-Type -TypeDefinition $forma.Replace('AZIONE', $x[1]) -ReferencedAssemblies System.Windows.Forms -OutputAssembly "$tmp\$($x[0]).exe" -OutputType WindowsApplication
+                $p = Start-Process "$tmp\$($x[0]).exe" -PassThru; Aspetta { [PlayHush.Chiusura]::Finestre($p.Id) -eq 2 } 8 'finestra'
+                $Cfg.chiudiProgrammi = @($x[0]); Chiudi-Programmi; Uguale ([bool](Get-Process -Id $p.Id -ErrorAction SilentlyContinue)) $x[2] $x[0]; Uguale @((Leggi-Stato).programmi).Count ([int](-not $x[2])) 'da riaprire'
+                Salva-Stato @{ programmi = @() }
+            }
+        } finally { $Cfg.chiudiProgrammi = @(); Get-Process "nascosto$PID", "domanda$PID" -ErrorAction SilentlyContinue | Stop-Process -Force; Remove-Item $FileStato -ErrorAction SilentlyContinue }
+    }
+    Prova 'le finestre nere di chi si chiude si nascondono, le altre no' {
+        $cs = 'using System;using System.Diagnostics;using System.Windows.Forms;class P{[STAThread]static void Main(){var f=new Form{Text="Prova",Width=200,Height=90,StartPosition=FormStartPosition.Manual,Left=5,Top=5};f.FormClosed+=(s,e)=>{Process.Start(new ProcessStartInfo("conhost.exe","cmd.exe /c ping -n 5 127.0.0.1"){UseShellExecute=false});};Application.Run(f);}}'
+        Add-Type -TypeDefinition $cs -ReferencedAssemblies System.Windows.Forms, System -OutputAssembly "$tmp\nera$PID.exe" -OutputType WindowsApplication
+        $altra = Start-Process conhost.exe 'cmd.exe /c ping -n 9 127.0.0.1' -WindowStyle Minimized -PassThru
+        try {
+            $p = Start-Process "$tmp\nera$PID.exe" -PassThru; Aspetta { [PlayHush.Chiusura]::Finestre($p.Id) -eq 2 } 8 'finestra'
+            $Cfg.chiudiProgrammi = @("nera$PID"); Chiudi-Programmi; Aspetta { $script:viste = @([PlayHush.Chiusura]::Nascoste() | Where-Object { $_[0] -ne '?' }); $script:viste } 5 'finestra nera nascosta'; Uguale $script:viste.Count 1; Vero (-not $altra.HasExited) 'toccata un''altra finestra'
+        } finally { $Cfg.chiudiProgrammi = @(); Stop-Process -Id $altra.Id -Force -ErrorAction SilentlyContinue; Remove-Item $FileStato -ErrorAction SilentlyContinue }
+    }
+    Prova 'gli altri programmi: solo con finestra, mai gioco, protetti e strumenti' {
+        & {
+            $io = [Diagnostics.Process]::GetCurrentProcess().SessionId; $foto = @{}
+            foreach ($r in @(1, 0, 'mioavvio', 'C:\A\a.exe'), @(2, 1, 'gioco', 'C:\G\g.exe'), @(3, 0, 'nuovo', 'C:\N\n.exe'), @(4, 0, 'spotify', 'C:\S\s.exe'), @(5, 0, 'wemod', 'C:\W\w.exe'), @(6, 0, 'aiuto', 'C:\G\aiuto.exe'), @(7, 0, 'setup-x', 'C:\X\x.exe'), @(8, 0, 'lasciami', 'C:\L\l.exe')) { $foto[$r[0]] = [pscustomobject]@{ Id = $r[0]; Padre = $r[1]; Sessione = $io; Nome = $r[2]; Percorso = $r[3]; Secondi = 0 } }
+            $Cfg.bilanciamento.proteggi = @('lasciami')
+            function Con-Finestra($id) { $true }
+            Uguale (@(Altri-Programmi ([pscustomobject]@{ Id = 2 }) $foto) -join ',') 'nuovo'; $Cfg.bilanciamento.proteggi = @()
+        }
+    }
+    Prova 'Claude al lavoro non si chiude' {
+        $casa = $env:USERPROFILE; $env:USERPROFILE = "$tmp\casa"; [void](New-Item -ItemType Directory -Force "$tmp\casa\.claude\sessions"); $f = "$tmp\casa\.claude\sessions\1.json"
+        try {
+            function Get-Process { [pscustomobject]@{ ProcessName = 'claude' } }
+            $ora = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+            Set-Content $f "{`"pid`":1,`"status`":`"busy`",`"statusUpdatedAt`":1}"; Vero (Al-Lavoro 'claude') 'occupato'
+            Set-Content $f "{`"pid`":1,`"status`":`"idle`",`"statusUpdatedAt`":$ora}"; Vero (Al-Lavoro 'claude') 'appena finito'
+            Set-Content $f "{`"pid`":1,`"status`":`"idle`",`"statusUpdatedAt`":$($ora - 15000)}"; Vero (Al-Lavoro 'claude') 'fermo da poco'
+            Set-Content $f "{`"pid`":1,`"status`":`"idle`",`"statusUpdatedAt`":$($ora - 40000)}"; Uguale (Al-Lavoro 'claude') '' 'fermo'
+            Uguale (Al-Lavoro 'altro' 0.9) 'sta lavorando'; Uguale (Al-Lavoro 'altro' 0.1) ''
+        } finally { $env:USERPROFILE = $casa }
+    }
     Prova 'il controllo del PC legge e non dà errori' { $r = @(Controlli-PC); Vero ($r.Count -ge 4) "solo $($r.Count) voci"; Uguale @($r | Where-Object { $_.Esito -notin 'ok', 'attenzione', 'info' -or -not $_.Testo }).Count 0 }
 
     'Dischi USB'
@@ -274,6 +316,42 @@ try {
     Prova 'la lettura del driver non dà errori, con o senza scheda NVIDIA' { $n = Leggi-Nvidia; Vero ($null -eq $n -or $n -is [hashtable]) "$n" }
 
     'Fotogrammi e confronto'
+    Prova 'chi era occupato si chiude appena si libera, gli altri aspettano il minuto' {
+        & {
+            $script:libero = $false; $script:chiesti = @(); $Cfg.chiudiProgrammi = @('claude', 'brave')
+            function Al-Lavoro($n) { if ($n -eq 'claude' -and $script:libero) { '' } else { 'occupato' } }
+            function Chiudi-Programmi($g, $solo) { $script:chiesti += $solo; $script:InAttesa = @() }
+            $script:InAttesa = @('claude', 'brave', 'altro')
+            Riprova-Chiusure $null; Uguale $script:chiesti.Count 0; $script:libero = $true; Riprova-Chiusure $null
+            Uguale ($script:chiesti -join ',') 'claude'; Uguale ($script:InAttesa -join ',') 'brave,altro'
+        }
+        $script:InAttesa = @(); $Cfg.chiudiProgrammi = @()
+    }
+    Prova 'la misura fatta mentre si chiudono programmi si scarta' {
+        $pmPrima = $script:PresentMon; $script:PresentMon = 'finto'
+        try {
+            & {
+                function Pubblica { }; function Controlla-Presentazione { }
+                $g = Nuova-Partita ([pscustomobject]@{ Id = -5; Nome = 'x'; Percorso = '' }); $g.Limiti = @(); $g.PmFile = "$tmp\scarta.csv"
+                $campione = { Set-Content $g.PmFile (@('SwapChainAddress,MsBetweenPresents') + @(1..200 | ForEach-Object { '0x1,10' })); $g.Pm = [pscustomobject]@{ HasExited = $true; ExitCode = 0 } }
+                $g.PmInizio = (Get-Date).AddSeconds(-30); $script:UltimaChiusura = (Get-Date).AddSeconds(-10); & $campione; Misura-Fotogrammi $g
+                Uguale $g.Ms.Count 0 'da scartare'; Uguale (Test-Path $g.PmFile) $false 'file rimasto'; Vero ($g.PmProssimo -le (Get-Date)) 'non riprova subito'
+                Misura-Fotogrammi $g; Vero ($null -eq $g.Pm) 'riparte prima di 20 secondi dalla chiusura'
+                $script:UltimaChiusura = (Get-Date).AddSeconds(-60); & $campione; Misura-Fotogrammi $g; Uguale $g.Ms.Count 200 'da tenere'
+            }
+        } finally { $script:PresentMon = $pmPrima; $script:UltimaChiusura = [datetime]::MinValue }
+    }
+    Prova 'nel rapporto entrano solo i controller scollegati' {
+        & {
+            $o = [datetime]'2026-01-01 21:07:36'
+            function Eventi-Scollegamento($dal) { foreach ($x in @($o, 'USB\VID_AAAA&PID_0001\1'), @($o.AddSeconds(5), 'USB\VID_AAAA&PID_0001\1'), @($o.AddMinutes(9), 'USB\VID_BBBB&PID_0002\1'), @($o.AddMinutes(12), 'USB\VID_AAAA&PID_0001\1'), @($o, 'SWD\senza')) { [pscustomobject]@{ Ora = $x[0]; Dispositivo = $x[1] } } }
+            function Segnato-Controller($v) { $v -eq 'VID_AAAA&PID_0001' }
+            $t = Scollegamenti-Controller $o; Uguale $t '21:07, 21:19'
+            Vero (@(Righe-Partita ([pscustomobject]@{ Controller = $t })) -like 'Controller: scollegato alle 21:07, 21:19*') 'manca nel rapporto'; Uguale @(@(Righe-Partita ([pscustomobject]@{ Controller = '' })) -like 'Controller*').Count 0
+        }
+        Uguale (Segnato-Controller 'VID_0000&PID_0000') $false
+    }
+    Prova 'le novità di questa versione sono scritte' { Vero ([IO.File]::ReadAllText("$qui\NOVITA.md") -match "(?m)^## $([regex]::Escape($Versione))\s*$") "manca «## $Versione» in NOVITA.md" }
     Prova 'FPS, 1% low e scatti giusti su dati noti' {
         $r = @('Application,SwapChainAddress,MsBetweenPresents') + @(1..990 | ForEach-Object { 'g.exe,0x1,10.0' }) + @(1..10 | ForEach-Object { 'g.exe,0x1,50.0' }) + @(1..5 | ForEach-Object { 'g.exe,0x2,500' }) + 'g.exe,0x1,NA', 'g.exe,0x1'
         Set-Content "$tmp\f.csv" $r; $f = @(Leggi-Fotogrammi "$tmp\f.csv"); Uguale $f.Count 1000; $c = Conti-Fotogrammi $f
@@ -293,15 +371,67 @@ try {
     Prova 'il file delle partite della versione 4 viene completato, non perso' {
         & $riga 'vecchio' 'attiva' 80 | Export-Csv $FilePartite -Delimiter ';' -NoTypeInformation -Encoding UTF8
         $g = Nuova-Partita ([pscustomobject]@{ Id = -5; Nome = 'nuovo'; Percorso = 'D:\steamapps\common\Nuovo Gioco\n.exe' }); $Cfg.notificaFine = $false; Finisci-Partita $g
-        $p = @(Import-Csv $FilePartite -Delimiter ';'); Uguale $p.Count 2; Uguale $p[0].Titolo 'vecchio'; Uguale $p[0].Fps1Low 80; Uguale $p[1].Titolo 'Nuovo Gioco'; Vero ($p[0].PSObject.Properties['Presentazione']) 'manca la colonna nuova'; Remove-Item $FilePartite
+        $p = @(Import-Csv $FilePartite -Delimiter ';'); Uguale $p.Count 2; Uguale $p[0].Titolo 'vecchio'; Uguale $p[0].Fps1Low 80; Uguale $p[1].Titolo 'Nuovo Gioco'; Vero ($p[0].PSObject.Properties['Presentazione'] -and $p[0].PSObject.Properties['Freno'] -and $p[1].PSObject.Properties['Nota']) 'manca la colonna nuova'; Remove-Item $FilePartite
     }
+    $camp = { param($v, $c, $veri = 0) [pscustomobject]@{ Ms = 60000; Video = $v; Processore = $c; Veri = $veri } }
+    $conta = { param($fps, $disp = 10) [pscustomobject]@{ Fps = $fps; Dispersione = $disp } }
+    Prova 'il freno si riconosce dai numeri di casi veri' {
+        $lim = @(Limiti-Fps @{ $NvLimite = 138 } 120 144); Uguale (($lim | ForEach-Object Fps) -join ',') '120,138,144'
+        Uguale (Trova-Freno (& $camp 100 3) (& $conta 78.2 0.4) $lim) 'scheda video'; Uguale (Trova-Freno (& $camp 68 99) (& $conta 53.6 6) $lim) 'processore'
+        Uguale (Trova-Freno (& $camp 98 87) (& $conta 118.1 0.9) $lim) 'limite 120 RivaTuner'; Uguale (Trova-Freno (& $camp 55 98) (& $conta 60 0.4) @()) 'limite 60'
+        Uguale (Trova-Freno (& $camp 100 4) (& $conta 120 0.4) @()) 'scheda video' 'scheda piena che fa per caso 120 FPS'
+        Uguale (Trova-Freno (& $camp 70 20 45) (& $conta 90) @()) 'processore' 'fotogrammi generati'; Uguale (Trova-Freno (& $camp 70 20) (& $conta 93) @()) 'misto'; Uguale (Trova-Freno $null $null @()) ''
+    }
+    Prova 'gli FPS veri si distinguono da quelli generati, e solo se il dato è completo' {
+        $t = 'SwapChainAddress,MsBetweenPresents,MsGPUBusy,MsCPUBusy,MsBetweenSimulationStart'
+        Set-Content "$tmp\f.csv" (@($t) + @(1..200 | ForEach-Object { '0x1,10,7,2,20'; '0x1,10,7,2,NA' })); $f = @(Leggi-Fotogrammi "$tmp\f.csv")
+        Uguale (Conti-Fotogrammi $f).Fps 100; Uguale $script:Campione.Veri 50; Uguale $script:Campione.Video 70; Uguale $script:Campione.Processore 20
+        Set-Content "$tmp\f.csv" (@($t) + @(1..60 | ForEach-Object { '0x1,10,7,2,20' }) + @(1..340 | ForEach-Object { '0x1,10,7,2,NA' })); [void](Leggi-Fotogrammi "$tmp\f.csv"); Uguale $script:Campione.Veri 0
+        Set-Content "$tmp\f.csv" (@($t) + @(1..200 | ForEach-Object { '0x1,10,7,2,NA' })); [void](Leggi-Fotogrammi "$tmp\f.csv"); Uguale $script:Campione.Veri 0
+    }
+    Prova 'un menu non decide per tutta la partita, e la memoria video piena viene prima' {
+        $g = Nuova-Partita ([pscustomobject]@{ Id = -5; Nome = 'x'; Percorso = '' }); $g.Limiti = @()
+        Uguale (Diagnosi $g).Freno ''
+        Aggiungi-Campione $g (& $camp 50 90) (& $conta 60 0.5); 1..3 | ForEach-Object { Aggiungi-Campione $g (& $camp 60 95) (& $conta 80) }
+        $d = Diagnosi $g; Uguale $d.Freno 'processore'; Uguale $d.Video 58; Uguale $d.Veri ''
+        $g.VideoTotale = 12; $g.Video.Add(11.7); Uguale (Diagnosi $g).Freno 'memoria video'
+        foreach ($n in 'scheda video', 'processore', 'memoria video', 'misto', 'limite 60', 'limite 120 RivaTuner', 'limite 144 dello schermo') { $s = Spiega-Freno ([pscustomobject]@{ Freno = $n }); Vero ($s.Nome -and $s.Testo) $n }
+        $sf = { param($fr, $w, $o) (Spiega-Freno ([pscustomobject]@{ Freno = $fr; WattMedi = $w; LimiteWattMinimo = '220'; OccupazioneVideo = $o })).Nome }
+        Uguale (& $sf 'scheda video' '109,8' '91') 'Forse la scheda video'; Uguale (& $sf 'scheda video' '205,5' '99') 'La scheda video'; Uguale (& $sf 'scheda video' '' '99') 'La scheda video' 'senza watt'
+        Uguale (Spiega-Freno ([pscustomobject]@{ Freno = 'scheda video'; WattMedi = '112,3'; LimiteWattMinimo = '220'; OccupazioneVideo = '95'; FpsMedi = '73,5'; FpsVeri = '37,1' })).Nome 'Forse il processore' 'fotogrammi generati'
+        Uguale (& $sf 'processore' '60' '7') 'Forse il processore'; Uguale (& $sf 'processore' '120' '68') 'Il processore'; Uguale (& $sf 'processore' '' '') 'Il processore' 'senza occupazione'
+        Uguale (Spiega-Freno ([pscustomobject]@{ Freno = '' })).Nome ''; Vero ((Spiega-Freno ([pscustomobject]@{ Freno = 'limite 120 RivaTuner' })).Testo -like '*in RivaTuner*') 'dove sta il limite'
+    }
+    Prova 'la RAM quasi finita si dice una volta sola' {
+        $g = Nuova-Partita ([pscustomobject]@{ Id = -5; Nome = 'x'; Percorso = '' }); $script:Fatto = @{}; $g.Modo = 'attiva'
+        Controlla-Ram $g ((Ram-Totale) * 0.5); Uguale $g.RamPiena ''; Controlla-Ram $g 0.5; Vero ($g.RamPiena -like '* GB*') $g.RamPiena; Uguale $script:Fatto.ram.Esito 'attenzione'
+        $script:Fatto = @{}; Controlla-Ram $g 0.4; Uguale $script:Fatto.Count 0
+    }
+    $pd = { param($fps, $low, $nota = '', $veri = '') [pscustomobject]@{ Inizio = "2026-01-01 $fps"; Gioco = 'A'; Titolo = 'A'; Modo = 'attiva'; Minuti = '30'; FpsMedi = "$fps"; Fps1Low = "$low"; FpsVeri = "$veri"; Nota = $nota } }
+    Prova 'prima e dopo: dice quando la differenza è troppo piccola' {
+        Uguale (Prima-Dopo @(& $pd 80 50) 0) ''; Vero ((Prima-Dopo @(& $pd 80 50 'DLSS') 0) -like '*manca una partita di prima*') 'senza prima'
+        Vero ((Prima-Dopo @((& $pd 80 50), (& $pd 83 52 'DLSS')) 1) -like '*troppo piccola*FPS da 80 a 83*') 'piccola'
+        Vero ((Prima-Dopo @((& $pd 80 50), (& $pd 100 65 'DLSS')) 1) -like '*sembra meglio, ma serve*') 'una per parte'
+        Vero ((Prima-Dopo @((& $pd 80 50), (& $pd 81 51), (& $pd 70 45 'Ombre'), (& $pd 71 44)) 3) -like '*»: peggio.*') 'due per parte'
+        Vero ((Prima-Dopo @((& $pd 80 50), (& $pd 90 51), (& $pd 85 50 'Ombre'), (& $pd 95 52)) 3) -like '*troppo piccola*') 'valori mescolati'
+        Vero ((Prima-Dopo @((& $pd 80 50 '' 40), (& $pd 82 50 'FG' 60)) 1) -like '*FPS da 40 a 60*') 'FPS veri'
+        # La nota di prima chiude il confronto: conta solo l'ultimo cambiamento
+        Vero ((Prima-Dopo @((& $pd 200 150), (& $pd 80 50 'uno'), (& $pd 81 50 'due')) 2) -like '*FPS da 80 a 81*') 'due note'
+    }
+    Prova 'la nota si salva nel file giusto, senza formule e senza perdere righe' {
+        & $riga 'A' 'attiva' 80 | Export-Csv $FilePartite -Delimiter ';' -NoTypeInformation -Encoding UTF8; & $riga 'B' 'attiva' 70 | Export-Csv $FilePartite -Append -Delimiter ';' -NoTypeInformation -Encoding UTF8
+        Scrivi-Nota '2026-01-01 21:00|B' "=cmd|' /C calc'!A0`r`nè; `"così`""; $p = @(Import-Csv $FilePartite -Delimiter ';' -Encoding UTF8); Uguale $p.Count 2; Uguale $p[0].Nota ''; Uguale $p[1].Nota "cmd|' /C calc'!A0 è; `"così`""; Uguale $p[1].Fps1Low 70
+        Scrivi-Nota '2026-01-01 21:00|B' ('x' * 300); Uguale @(Import-Csv $FilePartite -Delimiter ';')[1].Nota.Length 120; Errore { Scrivi-Nota 'altro|C' 'x' } 'partita non trovata'; Remove-Item $FilePartite
+    }
+    Prova 'il nome del gioco si può scrivere a mano' { $Cfg.titoli = @('emulatore = Gioco: il ritorno'); Uguale (Titolo-Gioco 'D:\x\emulatore.exe' 'emulatore') 'Gioco: il ritorno'; Uguale (Titolo-Gioco 'D:\x\altro.exe' 'altro') 'altro'; $Cfg.titoli = @() }
+    Prova 'tra due PresentMon vince il più recente' { Vero ((Versione-PresentMon 'C:\a 9.9\PresentMon-2.10.0-x64.exe') -gt (Versione-PresentMon 'C:\PresentMon-2.3.1-x64.exe')) 'ordine'; Uguale (Versione-PresentMon 'C:\PresentMon.exe') '0.0' }
     Prova '«alterna» cambia modo a ogni partita dello stesso gioco' {
         $Cfg.modo = 'alterna'; Uguale (Scegli-Modo 'A') 'attiva'
         & $riga 'A' 'attiva' 80 | Export-Csv $FilePartite -Delimiter ';' -NoTypeInformation -Encoding UTF8; Uguale (Scegli-Modo 'A') 'osserva'; Uguale (Scegli-Modo 'B') 'attiva'; Remove-Item $FilePartite; $Cfg.modo = 'attiva'
     }
 
     }
-    $exe = "$tmp\ModalitaGioco.exe"
+    $exe = "$tmp\PlayHush.exe"
     if ($Parte -eq 'programma') {
     'Programma'
     Prova 'si compila con quello che c''è in Windows, con la versione giusta' { $r = & "$qui\compila.ps1" -Uscita $exe; Vero (Test-Path $exe) "$r"; Uguale (Get-Item $exe).VersionInfo.FileVersion "$Versione.0"; Vero ($r -notmatch 'warning') "$r" }

@@ -4,7 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 
-namespace ModalitaGioco
+namespace PlayHush
 {
     // L'icona è disegnata dal codice: la stessa per il file .exe, la finestra e l'area vicino all'orologio.
     public static class Icona

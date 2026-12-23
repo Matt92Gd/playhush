@@ -1,4 +1,4 @@
-﻿# Modalità Gioco: ciclo principale. Lo esegue ModalitaGioco.exe dopo motore.ps1, passando:
+﻿# PlayHush: ciclo principale. Lo esegue PlayHush.exe dopo motore.ps1, passando:
 #   $Ponte = collegamento con la finestra, $Dati = cartella dei dati, $Prova = nome di un finto gioco (solo per le prove)
 $ErrorActionPreference = 'Continue'
 $FileConfig  = "$Dati\config.json"
@@ -26,6 +26,11 @@ function Pubblica-Config {
 }
 function Pubblica-Partite {
     $r = @(if (Test-Path -LiteralPath $FilePartite) { Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8 })
+    # Le spiegazioni si preparano qui una volta sola, a partita finita
+    for ($i = [math]::Max(0, $r.Count - 200); $i -lt $r.Count; $i++) {
+        $f = Spiega-Freno $r[$i]; $dopo = Prima-Dopo $r $i
+        $r[$i] | Add-Member -NotePropertyMembers @{ FrenoNome = $f.Nome; FrenoTesto = $f.Testo; Dettaglio = @(Righe-Partita $r[$i]) -join "`n"; PrimaDopo = "$dopo" } -Force
+    }
     $Ponte.Partite = @{ confronto = @(Confronta-Partite $r); righe = @($r | Select-Object -Last 200) } | ConvertTo-Json -Depth 4 -Compress
 }
 
@@ -43,7 +48,7 @@ function Inizia($trovato, $descr) {
     Entra-In-Gioco $script:gioco $descr
 }
 function Termina {
-    $finito = $script:gioco; $script:gioco = $null; $script:sopra = 0
+    $finito = $script:gioco; $script:gioco = $null; $script:sopra = 0; Annota-Nere
     Finisci-Partita $finito; Pubblica-Partite
 }
 
@@ -55,8 +60,8 @@ function Un-Giro {
         if (-not $vivo -or $vivo.ProcessName -ne $g.Nome) {
             Scrivi 'Gioco chiuso'; $script:chiusoAlle = Get-Date; Termina
         } else {
-            Misura-Fotogrammi $g
-            if ($g.Modo -eq 'attiva') { Bilancia $g }
+            Misura-Fotogrammi $g; Annota-Nere
+            if ($g.Modo -eq 'attiva') { Bilancia $g; if ($script:InAttesa) { Riprova-Chiusure $g } }
             if (((Get-Date) - $g.UltimoControllo).TotalSeconds -ge 60) {
                 $uso = Uso-3D
                 Controllo-Minuto $g $uso
@@ -102,6 +107,7 @@ function Esegui-Ordine($o) {
     switch ($o.Azione) {
         'voce'      { Cambia-Voce $o.Voce $o.Valore }
         'rileggi'   { Carica-Config; $script:Guasto = ''; Pubblica-Config }
+        'nota'      { Scrivi-Nota $o.Voce $o.Valore; Scrivi 'Nota della partita salvata'; Pubblica-Partite }
         'controlli' { $Ponte.Controlli = ConvertTo-Json @(Controlli-PC) -Depth 3 -Compress }
         'pausa'     {
             $script:Pausa = [bool]$o.Valore; Scrivi $(if ($script:Pausa) { 'Messa in pausa' } else { 'Pausa finita' })
