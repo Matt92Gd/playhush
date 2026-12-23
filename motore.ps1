@@ -1,12 +1,14 @@
 ﻿# PlayHush: funzioni. Questo file non fa niente da solo: lo caricano il programma (con ciclo.ps1) e prove.ps1.
 # Regola fissa: il processo del gioco non viene MAI aperto né modificato. ID, nome, percorso e tempi si leggono da Windows (WMI).
 
-$Versione = '5.6.0'
+$Versione = '6.0.0'
 
 # ---------- Configurazione ----------
 
 function Config-Base {
     @{
+        lingua             = ''           # it | en | vuoto = quella di Windows
+        guidaVista         = $true        # false = all'apertura mostra la guida iniziale
         modo               = 'attiva'     # attiva | osserva (misura e basta) | alterna (una partita sì e una no, per confrontare)
         intervalloSecondi  = 10
         sogliaSconosciuti  = 35           # % di uso 3D perché un programma sconosciuto conti come gioco
@@ -62,6 +64,7 @@ function Leggi-Config($file) {
     $c = Config-Base
     if (Test-Path -LiteralPath $file) { Unisci-Config $c (Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json) }
     if ($c.modo -notin 'attiva', 'osserva', 'alterna') { throw "config.json: 'modo' deve essere attiva, osserva o alterna" }
+    if ($c.lingua -notin '', 'it', 'en') { throw "config.json: 'lingua' deve essere it, en o vuota" }
     if ($c.comfyui.azione -notin 'libera', 'chiudi', 'niente') { throw "config.json: 'comfyui.azione' deve essere libera, chiudi o niente" }
     if ($c.pianoEnergia -and $c.pianoEnergia -notmatch '^[0-9a-fA-F-]{36}$') { throw "config.json: 'pianoEnergia' deve essere il codice di un piano (powercfg /list)" }
     if ($c.obiettivo -notin 'fps', 'equilibrato', 'qualita') { throw "config.json: 'obiettivo' deve essere fps, equilibrato o qualita" }
@@ -102,7 +105,8 @@ function Comando($file, $argomenti, $secondi = 30) {
     $testo.Result -split "`r?`n" | Where-Object { $_ }
 }
 
-function Scrivi($msg) { Add-Content -LiteralPath $FileLog -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $msg" -Encoding UTF8 }
+function Traduci($t) { if ('PlayHush.Lingua' -as [type]) { [PlayHush.Lingua]::T("$t") } else { "$t" } }
+function Scrivi($msg) { $msg = Traduci $msg; Add-Content -LiteralPath $FileLog -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $msg" -Encoding UTF8 }
 
 function Notifica($testo, $tipo = 'Info') { if ($Ponte) { $Ponte.Notifica($testo, $tipo) } }
 # Riassunto di cosa è stato fatto, mostrato nella finestra
@@ -853,7 +857,7 @@ function Misura-Fotogrammi($g) {
             # Un programma che si chiude fa scattare il gioco per colpa nostra: quel campione non racconta la partita
             if ($script:UltimaChiusura -gt $g.PmInizio) { Scrivi '  Misura scartata: si stavano chiudendo dei programmi'; $g.PmProssimo = Get-Date }
             elseif (Test-Path -LiteralPath $csv) { $f = @(Leggi-Fotogrammi $csv); if ($f.Count) { $g.Ms.AddRange([double[]]$f); $g.Ultima = Conti-Fotogrammi $f; $g.Presentazione = $script:Presentazione; Aggiungi-Campione $g $script:Campione $g.Ultima; Controlla-Presentazione $g; Pubblica } }
-            elseif ($g.Pm.ExitCode -ne 0 -and -not $script:PmMuto) { Scrivi '  PresentMon non ha registrato: serve far parte del gruppo «Performance Log Users» (vedi README)'; $script:PmMuto = $true }
+            elseif ($g.Pm.ExitCode -ne 0 -and -not $script:PmMuto) { Scrivi '  PresentMon non ha registrato: serve il permesso di Windows, si dà da Controllo PC'; $script:PmMuto = $true }
         } catch { Scrivi "  fotogrammi non letti: $($_.Exception.Message)" }
         Remove-Item -LiteralPath $csv -ErrorAction SilentlyContinue
         $g.Pm = $null
@@ -1146,7 +1150,8 @@ function Problemi-Dischi($dischi) {
     }
 }
 function Testo-Disco($d) {
-    $cosa = @(if ($d.Scollegamenti) { "si è scollegato $(if ($d.Scollegamenti -eq 1) { 'una volta' } else { "$($d.Scollegamenti) volte" })" }; if ($d.Errori) { "ha dato $(if ($d.Errori -eq 1) { 'un errore' } else { "$($d.Errori) errori" })" }) -join ' e '
+    $volte = if ($d.Scollegamenti -eq 1) { 'una volta' } else { "$($d.Scollegamenti) volte" }; $errori = if ($d.Errori -eq 1) { 'un errore' } else { "$($d.Errori) errori" }
+    $cosa = if ($d.Scollegamenti -and $d.Errori) { "si è scollegato $volte e ha dato $errori" } elseif ($d.Errori) { "ha dato $errori" } else { "si è scollegato $volte" }
     "$($d.Nome) ($($d.Lettera):) $cosa negli ultimi 7 giorni, l'ultima volta il $($d.Ultimo.ToString('dd/MM')) alle $($d.Ultimo.ToString('HH:mm')). Se non l'hai staccato tu, prova un'altra porta USB e un altro cavo: un gioco installato qui può bloccarsi."
 }
 
@@ -1339,6 +1344,10 @@ function Controlli-PC {
         $male = @(Problemi-Dischi $usb | Where-Object { $_.Scollegamenti -or $_.Errori })
         if ($male) { & $e 'Dischi USB con giochi' 'attenzione' (($male | ForEach-Object { Testo-Disco $_ }) -join "`n") } else { & $e 'Dischi USB con giochi' 'ok' "$(($usb | ForEach-Object { "$($_.Lettera):" }) -join ', ') nessuno scollegamento e nessun errore negli ultimi 7 giorni." }
     }
-    if ($script:PresentMon) { & $e 'Misura degli FPS' 'ok' 'PresentMon trovato.' } else { & $e 'Misura degli FPS' 'info' 'PresentMon non trovato: il rapporto non avrà gli FPS.' }
+    $permesso = if ('PlayHush.Permessi' -as [type]) { [PlayHush.Permessi]::StatoFps() } else { 0 }
+    if (-not $script:PresentMon) { & $e 'Misura degli FPS' 'info' 'PresentMon non trovato: il rapporto non avrà gli FPS.' }
+    elseif ($permesso -eq 2) { & $e 'Misura degli FPS' 'info' 'Manca il permesso di Windows per leggere i fotogrammi. Si dà una volta sola e vale dopo un riavvio.' 'ordine:permessoFps' }
+    elseif ($permesso -eq 1) { & $e 'Misura degli FPS' 'info' 'Permesso dato: riavvia il PC per usarlo.' }
+    else { & $e 'Misura degli FPS' 'ok' 'Pronta: a ogni partita vedrai FPS e scatti.' }
     if ($nv) { Consigli-Nvidia $nv $hz; Ritorno-Nvidia $nv }
 }

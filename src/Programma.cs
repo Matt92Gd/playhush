@@ -9,7 +9,7 @@ using System.Windows;
 
 [assembly: AssemblyTitle("PlayHush")]
 [assembly: AssemblyProduct("PlayHush")]
-[assembly: AssemblyDescription("Dà la precedenza al gioco su tutto il resto del PC, poi rimette ogni cosa com'era")]
+[assembly: AssemblyDescription("Puts your game first while you play, then puts everything back")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace PlayHush
@@ -39,7 +39,7 @@ namespace PlayHush
         }
     }
 
-    public class Opzioni { public string Dati, Prova = "", Foto; public bool Nascosto, Demo, Chiaro; }
+    public class Opzioni { public string Dati, Prova = "", Foto, Lingua = ""; public bool Nascosto, Demo, Chiaro; public int Passo = 1; }
 
     public static class Programma
     {
@@ -50,16 +50,77 @@ namespace PlayHush
             using (var r = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream(nome))) return r.ReadToEnd();
         }
 
+        static Finestra finestra;
+        // Cambio di lingua: la finestra si ridisegna da capo, il motore continua a lavorare
+        public static void Ridisegna(Ponte ponte, Opzioni o)
+        {
+            var vecchia = finestra; finestra = new Finestra(ponte, o); finestra.Continua(vecchia); vecchia.Chiudi();
+        }
+        static string LinguaScelta(string dati)
+        {
+            try { object l; var c = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(Path.Combine(dati, "config.json"))); return c != null && c.TryGetValue("lingua", out l) ? Convert.ToString(l) : ""; }
+            catch (Exception) { return ""; }   // manca o è da correggere: ci pensa il motore a dirlo
+        }
+        // Chiede alla copia aperta di rimettere tutto a posto e chiudersi. Vero quando non ce n'è più nessuna
+        static bool FaiUscire(Mutex unico)
+        {
+            using (var esci = new EventWaitHandle(false, EventResetMode.AutoReset, NomeUnico + "Esci"))
+                try { if (unico.WaitOne(0)) return true; esci.Set(); return unico.WaitOne(90000); } catch (AbandonedMutexException) { return true; }
+        }
+        static bool Chiedi(string testo, MessageBoxResult base_) { return MessageBox.Show(Lingua.T(testo), "PlayHush", MessageBoxButton.YesNo, MessageBoxImage.Question, base_) == MessageBoxResult.Yes; }
+        static void Dillo(string testo) { MessageBox.Show(Lingua.T(testo), "PlayHush", MessageBoxButton.OK, MessageBoxImage.Information); }
+
+        static int Disinstalla(Opzioni o, bool zitto, bool tutto)
+        {
+            if (!zitto)
+            {
+                string nv = File.Exists(Path.Combine(o.Dati, "nvidia-prima.json")) ? "\n\nLe impostazioni NVIDIA applicate da qui restano come sono. Se vuoi quelle di prima, rispondi No e premi «Torna a prima» in Controllo PC." : "";
+                if (!Chiedi("Tolgo PlayHush da questo PC?" + nv, MessageBoxResult.No)) return 1;
+                tutto = Chiedi("Cancello anche le impostazioni e la cronologia delle partite?", MessageBoxResult.No);
+            }
+            using (var unico = new Mutex(false, NomeUnico + (Installazione.Base == "" ? "" : "Prova")))
+            {
+                if (Installazione.Base == "" && !FaiUscire(unico)) { if (!zitto) Dillo("PlayHush è ancora aperto. Chiudilo dall'icona vicino all'orologio e riprova."); return 2; }
+                Installazione.Togli(o.Dati, tutto);
+            }
+            if (!zitto) Dillo("PlayHush è stato tolto."); return 0;
+        }
+        // Un file scaricato, aperto quando il programma è già installato: si aggiorna quello, o si apre quello. Vero = questa copia ha finito
+        static bool PassaAllInstallato(Opzioni o)
+        {
+            if (!Installazione.Presente || Installazione.Qui) return false;
+            if (Installazione.Installata < Installazione.Mia)
+            {
+                if (!Chiedi("Aggiorno PlayHush alla versione " + Installazione.Mia.ToString(3) + "?", MessageBoxResult.Yes)) { System.Diagnostics.Process.Start(Installazione.Eseguibile); return true; }
+                if (File.Exists(Path.Combine(o.Dati, "in-gioco.flag"))) { Dillo("Stai giocando. Chiudi il gioco, aspetta un minuto e riprova."); return true; }
+                using (var unico = new Mutex(false, NomeUnico))
+                {
+                    if (!FaiUscire(unico)) { Dillo("PlayHush è ancora aperto. Chiudilo dall'icona vicino all'orologio e riprova."); return true; }
+                    try { Installazione.Installa(o.Dati); } finally { unico.ReleaseMutex(); }
+                }
+            }
+            System.Diagnostics.Process.Start(Installazione.Eseguibile); return true;
+        }
+
         [STAThread]
         public static int Main(string[] arg)
         {
-            var o = new Opzioni { Dati = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PlayHush") };
+            var o = new Opzioni(); string dati = null; int dopo = 0; bool installa = false, togli = false, zitto = false, tutto = false;
             for (int i = 0; i < arg.Length; i++)
             {
                 string valore = i + 1 < arg.Length ? arg[i + 1] : null;
                 switch (arg[i].ToLowerInvariant())
                 {
-                    case "--dati": if (valore != null) { o.Dati = Path.GetFullPath(valore); i++; } break;
+                    case "--dati": if (valore != null) { dati = Path.GetFullPath(valore); i++; } break;
+                    case "--permesso-fps": return valore == null ? 87 : Permessi.Dai(valore);
+                    case "--base": if (valore != null) { Installazione.Base = Path.GetFullPath(valore); i++; } break;
+                    case "--lingua": if (valore != null) { o.Lingua = valore; i++; } break;
+                    case "--dopo": if (valore != null) { int.TryParse(valore, out dopo); i++; } break;
+                    case "--passo": if (valore != null) { int.TryParse(valore, out o.Passo); i++; } break;
+                    case "--installa": installa = true; break;
+                    case "--disinstalla": togli = true; break;
+                    case "--silenzioso": zitto = true; break;
+                    case "--tutto": tutto = true; break;
                     case "--prova": if (valore != null) { o.Prova = valore; i++; } break;
                     case "--foto": if (valore != null) { o.Foto = Path.GetFullPath(valore); o.Demo = true; i++; } break;
                     case "--demo": o.Demo = true; break;
@@ -67,6 +128,12 @@ namespace PlayHush
                     case "--nascosto": o.Nascosto = true; break;
                 }
             }
+            o.Dati = dati ?? Installazione.Dati;
+            Lingua.Carica(Risorsa("Inglese.txt")); Lingua.Scegli(o.Lingua != "" ? o.Lingua : LinguaScelta(o.Dati));
+            if (togli) return Disinstalla(o, zitto, tutto);
+            if (installa) { Installazione.Installa(o.Dati); return 0; }
+            if (dopo > 0) try { using (var p = System.Diagnostics.Process.GetProcessById(dopo)) p.WaitForExit(90000); } catch (ArgumentException) { }   // la copia che ha appena installato questa
+            if (dati == null && o.Prova == "" && !o.Demo && PassaAllInstallato(o)) return 0;
             string nome = o.Prova != "" ? NomeUnico + "Prova" : NomeUnico;
             Mutex unico = null; EventWaitHandle mostra = null;
             if (!o.Demo)
@@ -79,13 +146,15 @@ namespace PlayHush
             }
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             var ponte = new Ponte(); Thread motore = null;
-            var finestra = new Finestra(ponte, o);
+            finestra = new Finestra(ponte, o);
             if (!o.Demo)
             {
                 motore = new Thread(delegate() { Motore(ponte, o); app.Dispatcher.BeginInvoke(new Action(app.Shutdown)); }) { IsBackground = true, Name = "Motore" };
                 motore.Start();
-                var attesa = new Thread(delegate() { while (true) { mostra.WaitOne(); app.Dispatcher.BeginInvoke(new Action(finestra.Mostra)); } }) { IsBackground = true };
+                var attesa = new Thread(delegate() { while (true) { mostra.WaitOne(); app.Dispatcher.BeginInvoke(new Action(() => finestra.Mostra())); } }) { IsBackground = true };
                 attesa.Start();
+                var esci = new EventWaitHandle(false, EventResetMode.AutoReset, nome + "Esci");
+                new Thread(delegate() { esci.WaitOne(); ponte.Invia("esci"); }) { IsBackground = true }.Start();
                 // Spegnimento di Windows: il motore ha qualche secondo per rimettere a posto; se non basta, finisce al prossimo avvio
                 app.SessionEnding += delegate { ponte.Invia("esci"); motore.Join(4000); };
             }
@@ -107,6 +176,7 @@ namespace PlayHush
         {
             try
             {
+                try { Strumenti.Estrai(o.Dati); } catch (Exception e) { Annota(o, "PresentMon non estratto: " + e.Message); }   // senza, mancano solo gli FPS
                 using (var r = RunspaceFactory.CreateRunspace(InitialSessionState.CreateDefault()))
                 {
                     r.ApartmentState = ApartmentState.MTA; r.Open();
@@ -118,7 +188,7 @@ namespace PlayHush
             catch (Exception e)
             {
                 Annota(o, "motore: " + e.Message);
-                MessageBox.Show("Il motore si è fermato: " + e.Message + "\n\nRiapri il programma: rimetterà a posto quello che era rimasto cambiato.", "PlayHush", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(Lingua.T("Il motore si è fermato: " + e.Message + "\n\nRiapri il programma: rimetterà a posto quello che era rimasto cambiato."), "PlayHush", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
     }

@@ -80,11 +80,5 @@ namespace PlayHush
                 w.Flush(); return m.ToArray();
             }
         }
-
-        public static void Salva(string cartella)
-        {
-            File.WriteAllBytes(Path.Combine(cartella, "icona.ico"), Ico(Umore.Marchio, 16, 20, 24, 32, 48, 64, 128, 256));
-            File.WriteAllBytes(Path.Combine(cartella, "icona.png"), Png(192, Umore.Marchio));
-        }
     }
 }

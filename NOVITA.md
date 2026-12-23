@@ -1,5 +1,20 @@
 # Novità
 
+## 6.0.0
+
+**PlayHush ora è un programma completo: si installa, si spiega da solo e parla anche inglese.** *(English below)*
+- **Installazione normale:** al primo avvio scegli Installa. Lo trovi nel menu Start e lo togli dalle impostazioni di Windows, come ogni altro programma. Non serve essere amministratore. Se preferisci, si usa ancora senza installarlo.
+- **Aggiornarsi è più semplice:** apri il file nuovo e lui propone di aggiornare quello installato. Impostazioni e partite restano.
+- **Guida iniziale:** tre schermate brevi. Cosa fa, cosa può fare mentre giochi, cosa scegli tu.
+- **FPS senza preparativi:** PresentMon di Intel è incluso. Il permesso che Windows chiede per misurare si dà con un pulsante, una volta sola, e vale dopo un riavvio.
+- **Italiano e inglese:** all'inizio segue la lingua di Windows, poi la cambi in Impostazioni. Cambiano finestra, avvisi, consigli e registro.
+
+Riconoscimento dei giochi, interventi e misure non cambiano.
+
+**Se usi già la 5.x:** clic destro sull'icona vicino all'orologio, **Esci**, poi apri il file nuovo e premi Installa da Impostazioni.
+
+**In English.** PlayHush now installs like any other program (no administrator rights), shows a three-step welcome guide, includes Intel's PresentMon with a one-click permission for FPS measurement, and is available in English and Italian. Game detection, changes and measurements work as before. If you use 5.x, quit it from the icon next to the clock before opening the new file.
+
 ## 5.6.0
 
 **Faccia nuova, e i consigli NVIDIA adesso si possono applicare.**

@@ -8,13 +8,13 @@ namespace PlayHush
     static class Esempio
     {
         static readonly JavaScriptSerializer js = new JavaScriptSerializer(); static int n;
-        public const string Registro = "2026-01-10 21:02:11 GIOCO rilevato: esempio (78%, cartella di giochi) - modo attiva\n2026-01-10 21:02:12   Ollama: tolto modello-esempio:7b (4.7 GB di memoria video)\n2026-01-10 21:02:14   Priorità al gioco: 64 processi in background passano dopo\n2026-01-10 21:02:16   RAM libera: da 14.1 a 16.8 GB (alleggeriti 9 programmi, nessuno chiuso)\n2026-01-10 21:02:17   Scheda video: Profilo 1 attivo e verificato, limite 220 W\n2026-01-10 22:31:40 Gioco chiuso\n2026-01-10 22:32:44 Ripristino completato";
+        public const string Registro = "2026-01-10 21:02:11 GIOCO rilevato: example (78%, cartella di giochi) - modo attiva\n2026-01-10 21:02:12   Ollama: tolto llm-7b (4.7 GB di memoria video)\n2026-01-10 21:02:14   Priorità al gioco: 64 processi in background passano dopo\n2026-01-10 21:02:16   RAM libera: da 14.1 a 16.8 GB (alleggeriti 9 programmi, nessuno chiuso)\n2026-01-10 21:02:17   Scheda video: Profilo 1 attivo e verificato, limite 220 W\n2026-01-10 22:31:40 Gioco chiuso\n2026-01-10 22:32:44 Ripristino completato";
 
         static object Fatto(string t) { return new { Testo = t, Esito = "ok" }; }
-        static object Partita(string q, string g, string m, int min, double f, double l, double s, int c) { return new { Inizio = q, Gioco = g, Titolo = g, Modo = m, Minuti = min, FpsMedi = f, Fps1Low = l, ScattiAlMinuto = s, GradiMassimi = c, Freno = f > 110 ? "scheda video" : "processore",
+        static object Partita(string q, string g, string m, int min, double f, double l, double s, int c) { return new { Inizio = q, Gioco = g, Titolo = Lingua.T(g), Modo = m, Minuti = min, FpsMedi = f, Fps1Low = l, ScattiAlMinuto = s, GradiMassimi = c, Freno = f > 110 ? "scheda video" : "processore",
             FrenoNome = f > 110 ? "La scheda video" : "Il processore", FrenoTesto = f > 110 ? "È lei che decide gli FPS, com'è normale nei giochi pesanti. Per averne di più scegli un DLSS più veloce, per esempio da Qualità a Bilanciato." : "La scheda video aspetta, quindi abbassare DLSS o risoluzione aiuta poco. Riduci folla, traffico e distanza visiva. Se gli FPS restano sempre sullo stesso numero, è invece un limite dentro il gioco.",
             Dettaglio = "FPS: " + f + " in media, " + l + " nell'1% più lento\nScatti: " + s.ToString(System.Globalization.CultureInfo.GetCultureInfo("it-IT")) + " al minuto, il fotogramma peggiore è durato 31 ms\nScheda video: occupata al 97%, 198 W in media su 220, massimo " + c + " °C\nMemoria: video fino a 7,9 GB, RAM libera scesa a 9,4 GB",
-            Nota = min == 89 ? "Ombre da Alte a Medie" : "", PrimaDopo = min == 89 ? "«Ombre da Alte a Medie»: differenza troppo piccola per dire che serve. FPS da 139 a 141, 1% più lento da 104 a 104." : "" }; }
+            Nota = min == 89 ? Lingua.T("Ombre da Alte a Medie") : "", PrimaDopo = min == 89 ? "«Ombre da Alte a Medie»: differenza troppo piccola per dire che serve. FPS da 139 a 141, 1% più lento da 104 a 104." : "" }; }
         static object Controllo(string n, string t, string e = "ok", string a = "", string o = "", string ora = "", string dopo = "") { return new { Nome = n, Testo = t, Esito = e, Apri = a, Obiettivo = o, Ora = ora, Dopo = dopo, Firma = dopo == "" ? "" : "1:0:1" }; }
         static object Consiglio(string n, string t, string e = "ok", string ora = "", string dopo = "") { return Controllo(n, t, e, "", "equilibrato", ora, dopo); }
 
@@ -22,17 +22,17 @@ namespace PlayHush
         {
             p.Config = js.Serialize(new
             {
-                cfg = new { modo = "attiva", sfondo = new { attivo = true }, obiettivo = "equilibrato", bilanciamento = new { attivo = true, limitaCore = true, proteggi = new[] { "musica" } }, potenza = new { controlla = true, profiloAfterburner = 1 }, notificaFine = true, pianoEnergia = "", chiudiProgrammi = new[] { "sincronia" }, alleggerisciRam = new[] { "browser" }, contenitoriDocker = new string[0] },
+                cfg = new { modo = "attiva", sfondo = new { attivo = true }, obiettivo = "equilibrato", bilanciamento = new { attivo = true, limitaCore = true, proteggi = new[] { "music" } }, potenza = new { controlla = true, profiloAfterburner = 1 }, notificaFine = true, pianoEnergia = "", chiudiProgrammi = new[] { "cloudsync" }, alleggerisciRam = new[] { "browser" }, contenitoriDocker = new string[0] },
                 protetti = new[] { "discord", "steam*" }, piani = new[] { new { id = "a", nome = "Bilanciato" }, new { id = "b", nome = "Prestazioni elevate" } }
             });
             p.Stato = js.Serialize(new
             {
-                fase = "gioco", titolo = "Gioco di esempio", nome = "esempio", inizio = DateTime.Now.AddMinutes(-47).ToString("s"), modo = "attiva", modoPartita = "attiva", presentMon = true, fps = 141.2, low1 = 103.8,
-                fatto = new { priorita = Fatto("64 processi in background passano dopo il gioco"), processore = Fatto("Frenati adesso, su 2 core: conversione"), video = Fatto("Liberati 4,7 GB di memoria video dai modelli AI"), ram = Fatto("RAM libera da 14,1 a 16,8 GB"), potenza = Fatto("Profilo 1 attivo e verificato, limite 220 W"), programmi = Fatto("Chiusi: sincronia") }
+                fase = "gioco", titolo = Lingua.T("Gioco di esempio"), nome = "example", inizio = DateTime.Now.AddMinutes(-47).ToString("s"), modo = "attiva", modoPartita = "attiva", presentMon = true, fps = 141.2, low1 = 103.8,
+                fatto = new { priorita = Fatto("64 processi in background passano dopo il gioco"), processore = Fatto("Frenati adesso, su 2 core: converter"), video = Fatto("Liberati 4,7 GB di memoria video dai modelli AI"), ram = Fatto("RAM libera da 14,1 a 16,8 GB"), potenza = Fatto("Profilo 1 attivo e verificato, limite 220 W"), programmi = Fatto("Chiusi: cloudsync") }
             });
             p.Partite = js.Serialize(new
             {
-                confronto = new object[] { new { Titolo = "Corse di esempio", Con = 92, Senza = 86, Differenza = 7.0, Esito = "meglio in tutte le partite" }, new { Titolo = "Avventura di esempio", Con = 71, Senza = 70, Differenza = 1.4, Esito = "nessuna differenza chiara" }, new { Titolo = "Gioco di esempio", Con = 104, Senza = (object)null, Differenza = (object)null, Esito = "servono 3 partite per parte (ora 2 con e 0 senza)" } },
+                confronto = new object[] { new { Titolo = Lingua.T("Corse di esempio"), Con = 92, Senza = 86, Differenza = 7.0, Esito = "meglio in tutte le partite" }, new { Titolo = Lingua.T("Avventura di esempio"), Con = 71, Senza = 70, Differenza = 1.4, Esito = "nessuna differenza chiara" }, new { Titolo = Lingua.T("Gioco di esempio"), Con = 104, Senza = (object)null, Differenza = (object)null, Esito = "servono 3 partite per parte (ora 2 con e 0 senza)" } },
                 righe = new[] { Partita("2026-01-06 21:10", "Corse di esempio", "osserva", 52, 121, 86, 1.9, 68), Partita("2026-01-07 21:32", "Corse di esempio", "attiva", 44, 124, 92, 1.1, 67), Partita("2026-01-08 18:05", "Avventura di esempio", "osserva", 73, 96, 70, .8, 70), Partita("2026-01-08 21:15", "Avventura di esempio", "attiva", 61, 97, 71, .7, 70), Partita("2026-01-09 21:40", "Gioco di esempio", "attiva", 38, 139, 104, .4, 66), Partita("2026-01-10 21:02", "Gioco di esempio", "attiva", 89, 141, 104, .5, 67) }
             });
             p.Controlli = js.Serialize(new[] {
@@ -53,7 +53,7 @@ namespace PlayHush
         static UsoProgramma P(string n, double c, double r, int q = 1, string f = "C:\\Esempio\\programma.exe") { return new UsoProgramma { Nome = n, Cpu = c, RamMB = r, Processi = q, Percorso = f }; }
         public static List<UsoProgramma> Programmi()
         {
-            return new List<UsoProgramma> { P("esempio", 31.4, 6900), P("browser", .8, 2150, 18), P("editor", .4, 940, 6), P("sincronia", .1, 610, 2), P("discord", .6, 480, 5), P("steam", .2, 390, 3), P("musica", .3, 320, 4), P("explorer", .1, 210, 1, "C:\\Windows\\explorer.exe"), P("luci", 0, 95) };
+            return new List<UsoProgramma> { P("example", 31.4, 6900), P("browser", .8, 2150, 18), P("editor", .4, 940, 6), P("cloudsync", .1, 610, 2), P("discord", .6, 480, 5), P("steam", .2, 390, 3), P("music", .3, 320, 4), P("explorer", .1, 210, 1, "C:\\Windows\\explorer.exe"), P("lights", 0, 95) };
         }
     }
 }

@@ -32,7 +32,7 @@ namespace PlayHush
         public object this[string k]
         {
             get { object o; return v.TryGetValue(k, out o) ? o : null; }
-            set { object o; if (v.TryGetValue(k, out o) && Equals(o, value)) return; v[k] = value; cambiato = true; }
+            set { object o; if (value is string) value = Lingua.T((string)value); if (v.TryGetValue(k, out o) && Equals(o, value)) return; v[k] = value; cambiato = true; }
         }
         public void Mostra() { if (!cambiato) return; cambiato = false; var p = PropertyChanged; if (p != null) p(this, new PropertyChangedEventArgs("Item[]")); }
     }
@@ -45,14 +45,14 @@ namespace PlayHush
     public class Tessera : Osservabile
     {
         string valore = "–", unita = "", sotto = ""; double[] punti = new double[0]; readonly List<double> storia = new List<double>();
-        public string Nome { get; set; }
+        string nome; public string Nome { get { return nome; } set { nome = Lingua.T(value); } }
         public string Valore { get { return valore; } set { Metti(ref valore, value, "Valore"); } }
         public string Unita { get { return unita; } set { Metti(ref unita, value, "Unita"); } }
-        public string Sotto { get { return sotto; } set { Metti(ref sotto, value, "Sotto"); } }
+        public string Sotto { get { return sotto; } set { Metti(ref sotto, Lingua.T(value), "Sotto"); } }
         public double[] Punti { get { return punti; } set { Metti(ref punti, value, "Punti"); } }
         public void Aggiungi(double percento) { storia.Add(percento); if (storia.Count > 60) storia.RemoveAt(0); Punti = storia.ToArray(); }
     }
-    public class RigaEsito { public string Nome { get; set; } public string Testo { get; set; } public string Esito { get; set; } public string Apri { get; set; } public bool HaApri { get { return !string.IsNullOrEmpty(Apri); } } }
+    public class RigaEsito { string nome, testo; public string Nome { get { return nome; } set { nome = Lingua.T(value); } } public string Testo { get { return testo; } set { testo = Lingua.T(value); } } public string Bottone { get { return Lingua.T(Apri == "ordine:permessoFps" ? "Dai il permesso" : "Apri impostazione"); } } public string Esito { get; set; } public string Apri { get; set; } public bool HaApri { get { return !string.IsNullOrEmpty(Apri); } } }
     public class RigaProgramma : Osservabile
     {
         string cpu = "", ram = "", fisso = ""; int scelta; bool bloccato;
@@ -60,7 +60,7 @@ namespace PlayHush
         public string Descrizione { get; set; } public string Dettaglio { get; set; } public ImageSource Icona { get; set; }
         public string Cpu { get { return cpu; } set { Metti(ref cpu, value, "Cpu"); } }
         public string Ram { get { return ram; } set { Metti(ref ram, value, "Ram"); } }
-        public string Fisso { get { return fisso; } set { Metti(ref fisso, value, "Fisso"); } }
+        public string Fisso { get { return fisso; } set { Metti(ref fisso, Lingua.T(value), "Fisso"); } }
         public bool Bloccato { get { return bloccato; } set { Metti(ref bloccato, value, "Bloccato"); } }
         public int Scelta { get { return scelta; } set { Metti(ref scelta, value, "Scelta"); } }
     }
@@ -115,7 +115,7 @@ namespace PlayHush
 
     public class Finestra
     {
-        static readonly CultureInfo It = CultureInfo.GetCultureInfo("it-IT");
+        static CultureInfo It { get { return Lingua.Cultura; } }
         static readonly string[] Pagine = { "Panoramica", "Partite", "Programmi", "ControlloPC", "Impostazioni", "Registro" };
         readonly Ponte ponte; readonly Opzioni opz; readonly Window w; readonly Valori v = new Valori();
         readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = 50000000 };
@@ -131,17 +131,19 @@ namespace PlayHush
         WF.NotifyIcon vassoio; WF.ToolStripMenuItem voceStato, vocePausa; string iconaVista;
         readonly Dictionary<string, System.Drawing.Icon> icone = new Dictionary<string, System.Drawing.Icon>();
 
+        readonly bool disegnataInglese = Lingua.Inglese; bool rifaccio; int passo, permessoFps; readonly Action<string, string> suAvviso;
         T Trova<T>(string nome) where T : class { return w.FindName(nome) as T; }
 
         public Finestra(Ponte p, Opzioni o)
         {
             ponte = p; opz = o;
-            w = (Window)XamlReader.Parse(Programma.Risorsa("Finestra.xaml")); w.DataContext = v;
+            w = (Window)XamlReader.Parse(Lingua.Xaml(Programma.Risorsa("Finestra.xaml"))); w.DataContext = v;
             Tema();
             w.Icon = Immagine(64, Umore.Marchio); Trova<Image>("Logo").Source = w.Icon;
             Trova<ItemsControl>("Tessere").ItemsSource = tessere; Trova<ItemsControl>("ElencoProgrammi").ItemsSource = programmi;
             var ver = Assembly.GetExecutingAssembly().GetName().Version; v["versione"] = "Versione " + ver.ToString(3);
-            v["testoControlla"] = "Controlla"; v["vediNvidia"] = v["vediApplica"] = v["vediIndietro"] = v["vediConferma"] = Visibility.Collapsed; v["puoControllare"] = true; v["esitoControlli"] = "Premi Controlla per iniziare"; v["fps"] = "–"; v["low1"] = "–";
+            v["testoControlla"] = "Controlla"; v["vediNvidia"] = v["vediApplica"] = v["vediIndietro"] = v["vediConferma"] = Visibility.Collapsed; v["vediGuida"] = Visibility.Collapsed; v["vediPagine"] = Visibility.Visible; v["vediInstalla"] = Vedi(opz.Demo || !Installazione.Qui); v["vediAvanti"] = Vedi(!opz.Demo && Installazione.Qui); MostraPermesso(opz.Demo ? 2 : Permessi.StatoFps());
+            v["puoControllare"] = true; v["esitoControlli"] = "Premi Controlla per iniziare"; v["fps"] = "–"; v["low1"] = "–";
             w.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(Premuto));
             w.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(Selezionato)); w.AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler(Selezionato));
             w.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler(Scelto));
@@ -158,7 +160,7 @@ namespace PlayHush
             };
             w.IsVisibleChanged += delegate { if (w.IsVisible) { Tema(); ColoreBarra(); Aggiorna(); } };
             orologio.Tick += delegate { Aggiorna(); if (++battiti == 40 && !w.IsVisible) Alleggerisci(); };
-            ponte.Avviso += (testo, tipo) => w.Dispatcher.BeginInvoke(new Action(() => Avvisa(testo, tipo)));
+            suAvviso = (testo, tipo) => w.Dispatcher.BeginInvoke(new Action(() => Avvisa(testo, tipo))); ponte.Avviso += suAvviso;
         }
 
         // ---------- Avvio, area vicino all'orologio, chiusura ----------
@@ -171,7 +173,15 @@ namespace PlayHush
             if (!opz.Nascosto) Mostra();
         }
         public void Mostra() { w.Show(); if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal; w.Activate(); }
-        public void Chiudi() { orologio.Stop(); uscita = true; if (vassoio != null) { vassoio.Visible = false; vassoio.Dispose(); } }
+        public void Chiudi() { orologio.Stop(); uscita = true; ponte.Avviso -= suAvviso; if (vassoio != null) { vassoio.Visible = false; vassoio.Dispose(); vassoio = null; } w.Close(); }
+        // La stessa finestra in un'altra lingua: stesso posto, stessa pagina, e la nota che si stava scrivendo
+        public void Continua(Finestra x)
+        {
+            w.WindowStartupLocation = WindowStartupLocation.Manual; var p = x.w.RestoreBounds; if (!p.IsEmpty) { w.Left = p.Left; w.Top = p.Top; w.Width = p.Width; w.Height = p.Height; }
+            w.WindowState = x.w.WindowState; avvisatoNascosta = x.avvisatoNascosta; partitaScelta = x.partitaMostrata; passo = x.passo;
+            CreaVassoio(); orologio.Start(); Aggiorna(); if (partitaMostrata != null && partitaMostrata == x.partitaMostrata) Trova<TextBox>("NotaPartita").Text = x.Trova<TextBox>("NotaPartita").Text;
+            MostraGuida(passo); if (x.w.IsVisible) Mostra(); VaiA(x.pagina);
+        }
 
         // A finestra chiusa restituisce a Windows la RAM usata per disegnarla e per l'avvio
         [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr p, IntPtr min, IntPtr max);
@@ -184,15 +194,15 @@ namespace PlayHush
             foreach (var c in new[] { new { n = "pronto", c = Umore.Pronto }, new { n = "gioco", c = Umore.InGioco }, new { n = "fermo", c = Umore.Fermo } })
                 icone[c.n] = new System.Drawing.Icon(new MemoryStream(Icona.Ico(c.c, lato)));
             var m = new WF.ContextMenuStrip();
-            voceStato = new WF.ToolStripMenuItem("Avvio in corso") { Enabled = false }; m.Items.Add(voceStato); m.Items.Add(new WF.ToolStripSeparator());
-            m.Items.Add("Apri", null, delegate { Mostra(); });
-            vocePausa = new WF.ToolStripMenuItem("Pausa", null, delegate { ponte.Invia("pausa", null, Testo(stato, "fase") != "pausa"); }); m.Items.Add(vocePausa);
-            m.Items.Add("Esci", null, delegate { voceStato.Text = "Rimetto tutto a posto…"; ponte.Invia("esci"); });
+            voceStato = new WF.ToolStripMenuItem(Lingua.T("Avvio in corso")) { Enabled = false }; m.Items.Add(voceStato); m.Items.Add(new WF.ToolStripSeparator());
+            m.Items.Add(Lingua.T("Apri"), null, delegate { Mostra(); });
+            vocePausa = new WF.ToolStripMenuItem(Lingua.T("Pausa"), null, delegate { ponte.Invia("pausa", null, Testo(stato, "fase") != "pausa"); }); m.Items.Add(vocePausa);
+            m.Items.Add(Lingua.T("Esci"), null, delegate { voceStato.Text = Lingua.T("Rimetto tutto a posto…"); ponte.Invia("esci"); });
             vassoio = new WF.NotifyIcon { Icon = icone["pronto"], Text = "PlayHush", ContextMenuStrip = m, Visible = true };
             vassoio.MouseClick += (s, e) => { if (e.Button == WF.MouseButtons.Left) Mostra(); };
             vassoio.BalloonTipClicked += delegate { Mostra(); };
         }
-        void Avvisa(string testo, string tipo) { if (vassoio != null) vassoio.ShowBalloonTip(8000, "PlayHush", testo, tipo == "Warning" ? WF.ToolTipIcon.Warning : WF.ToolTipIcon.Info); }
+        void Avvisa(string testo, string tipo) { if (vassoio != null) vassoio.ShowBalloonTip(8000, "PlayHush", Lingua.T(testo), tipo == "Warning" ? WF.ToolTipIcon.Warning : WF.ToolTipIcon.Info); }
 
         // ---------- Aspetto ----------
 
@@ -231,7 +241,7 @@ namespace PlayHush
         void Aggiorna()
         {
             bool nuovo = false;
-            if (ponte.Config != configVista && ponte.Config != "") { configVista = ponte.Config; config = js.Deserialize<Dictionary<string, object>>(configVista); LeggiConfig(); nuovo = true; }
+            if (ponte.Config != configVista && ponte.Config != "") { configVista = ponte.Config; config = js.Deserialize<Dictionary<string, object>>(configVista); if (!opz.Demo && disegnataInglese != Lingua.Inglese && !rifaccio) { rifaccio = true; w.Dispatcher.BeginInvoke(new Action(() => Programma.Ridisegna(ponte, opz))); return; } LeggiConfig(); nuovo = true; }
             if (ponte.Stato != statoVisto && ponte.Stato != "") { statoVisto = ponte.Stato; stato = js.Deserialize<Dictionary<string, object>>(statoVisto); nuovo = true; }
             if (ponte.Partite != partiteViste && ponte.Partite != "") { partiteViste = ponte.Partite; LeggiPartite(); nuovo = true; }
             if (ponte.Controlli != controlliVisti && ponte.Controlli != "") { controlliVisti = ponte.Controlli; LeggiControlli(); }
@@ -259,7 +269,7 @@ namespace PlayHush
         void AggiornaVassoio()
         {
             if (vassoio == null) return;
-            string f = Testo(stato, "fase"), i = f == "gioco" ? "gioco" : f == "pausa" || f == "errore" ? "fermo" : "pronto", t = Riassunto();
+            string f = Testo(stato, "fase"), i = f == "gioco" ? "gioco" : f == "pausa" || f == "errore" ? "fermo" : "pronto", t = Lingua.T(Riassunto());
             if (i != iconaVista) { iconaVista = i; vassoio.Icon = icone[i]; }
             voceStato.Text = t; vocePausa.Checked = f == "pausa"; t = "PlayHush - " + t; vassoio.Text = t.Length > 63 ? t.Substring(0, 63) : t;
         }
@@ -282,7 +292,7 @@ namespace PlayHush
             if (gioca)
             {
                 string fps = Numero(Testo(stato, "fps"), 0); v["fps"] = fps == "" ? "–" : fps; string low = Numero(Testo(stato, "low1"), 0); v["low1"] = low == "" ? "–" : low;
-                v["notaFps"] = !Acceso(stato, "presentMon") ? "PresentMon non trovato: gli FPS non si possono misurare." : fps == "" ? "La prima misura arriva dopo un paio di minuti." : "Ultimo campione di un minuto. Si ripete ogni cinque.";
+                v["notaFps"] = !Acceso(stato, "presentMon") ? "PresentMon non trovato: gli FPS non si possono misurare." : permessoFps != 0 && !opz.Demo ? "Per misurare gli FPS serve un permesso di Windows: dallo in Controllo PC." : fps == "" ? "La prima misura arriva dopo un paio di minuti." : "Ultimo campione di un minuto. Si ripete ogni cinque.";
             }
             v["vediFps"] = Vedi(gioca || (string)v["fps"] != "–"); v["vediOnda"] = Vedi(!gioca && onda != null);
             if (nuovo) Interventi(gioca, osserva);
@@ -367,10 +377,10 @@ namespace PlayHush
             foreach (var r in tutte)
             {
                 DateTime q; r["Quando"] = DateTime.TryParse(Testo(r, "Inizio"), CultureInfo.InvariantCulture, DateTimeStyles.None, out q) ? q.ToString("d MMM, HH:mm", It) : Testo(r, "Inizio");
-                r["Interventi"] = Testo(r, "Modo") == "osserva" ? "Senza" : "Con"; if (Testo(r, "Titolo") == "") r["Titolo"] = Testo(r, "Gioco");
+                r["Interventi"] = Lingua.T(Testo(r, "Modo") == "osserva" ? "Senza" : "Con"); if (Testo(r, "Titolo") == "") r["Titolo"] = Testo(r, "Gioco");
                 foreach (var k in new[] { "Minuti", "FpsMedi", "Fps1Low" }) { string n = Numero(Testo(r, k), 0); r[k] = n == "" ? "–" : n; }
                 string s = Numero(Testo(r, "ScattiAlMinuto"), 1); r["ScattiAlMinuto"] = s == "" ? "–" : s;
-                string f = Testo(r, "Freno"); if (Testo(r, "FrenoNome") == "Forse il processore") f = "processore"; r["FrenoBreve"] = f == "" ? "–" : f == "misto" ? "Nessuno" : f.StartsWith("limite ") ? "Limite " + f.Split(' ')[1] : char.ToUpper(f[0]) + f.Substring(1) + (Testo(r, "FrenoNome").StartsWith("Forse") ? "?" : "");
+                string f = Testo(r, "Freno"); if (Testo(r, "FrenoNome") == "Forse il processore") f = "processore"; r["FrenoBreve"] = f == "" ? "–" : f == "misto" ? Lingua.T("Nessuno") : f.StartsWith("limite ") ? Lingua.T("Limite " + f.Split(' ')[1]) : Lingua.T(char.ToUpper(f[0]) + f.Substring(1)) + (Testo(r, "FrenoNome").StartsWith("Forse") ? "?" : "");
                 r["Tag"] = "partita:" + Testo(r, "Inizio") + "|" + Testo(r, "Gioco"); r["NomeRiga"] = Testo(r, "Titolo") + ", " + Testo(r, "Quando");
             }
             var conf = Righe(Voce(d, "confronto"));
@@ -378,7 +388,7 @@ namespace PlayHush
             {
                 string diff = Numero(Testo(r, "Differenza"), 1); r["Diff"] = diff == "" ? "" : (diff.StartsWith("-") ? "" : "+") + diff + " %";
                 foreach (var k in new[] { "Con", "Senza" }) { string n = Numero(Testo(r, k), 0); r[k] = n == "" ? "–" : n + " FPS"; }
-                string e = Testo(r, "Esito"); if (e != "") r["Esito"] = char.ToUpper(e[0]) + e.Substring(1);
+                string e = Testo(r, "Esito"); if (e != "") r["Esito"] = Lingua.T(char.ToUpper(e[0]) + e.Substring(1));
             }
             cronologia = tutte; LeggiOnda(tutte); MostraPartita(); Trova<ItemsControl>("Cronologia").ItemsSource = tutte; Trova<ItemsControl>("Confronto").ItemsSource = conf;
             v["vediVuotoPartite"] = Vedi(tutte.Count == 0); v["vediPartite"] = Vedi(tutte.Count > 0); v["vediVuotoConfronto"] = Vedi(conf.Count == 0);
@@ -418,7 +428,7 @@ namespace PlayHush
         {
             var l = cosa == "indietro" ? daRimettere : daApplicare; if (l.Count == 0) return;
             inConferma = cosa; v["titoloConferma"] = cosa == "indietro" ? "Torno alle impostazioni di prima?" : QuanteVoci(l.Count, "Cambio questa voce?", "Cambio queste # voci?");
-            Trova<ItemsControl>("ElencoCambi").ItemsSource = l.Select(x => new { Nome = Testo(x, "Nome"), Ora = Testo(x, "Ora"), Dopo = Testo(x, "Dopo") }).ToList();
+            Trova<ItemsControl>("ElencoCambi").ItemsSource = l.Select(x => new { Nome = Lingua.T(Testo(x, "Nome")), Ora = Lingua.T(Testo(x, "Ora")), Dopo = Lingua.T(Testo(x, "Dopo")) }).ToList();
             v["notaConferma"] = "Vale per tutti i giochi senza un'impostazione propria. " + (cosa == "indietro" ? "" : "I valori di adesso restano salvati per tornare indietro. ") + "Il DLSS non lo tocco.";
             v["vediConferma"] = Visibility.Visible; v.Mostra(); w.UpdateLayout(); Trova<Border>("Conferma").BringIntoView();
         }
@@ -433,7 +443,7 @@ namespace PlayHush
         void LeggiRegistro()
         {
             var f = Path.Combine(opz.Dati ?? "", "game-watch.log"); var t = Trova<TextBox>("TestoRegistro");
-            if (opz.Demo) { if (t.Text == "") t.Text = Esempio.Registro; return; }
+            if (opz.Demo) { if (t.Text == "") t.Text = string.Join("\n", Esempio.Registro.Split('\n').Select(x => x.Substring(0, 20) + Lingua.T(x.Substring(20)))); return; }
             if (!File.Exists(f) || File.GetLastWriteTimeUtc(f) == registroVisto) return;
             try
             {
@@ -452,21 +462,22 @@ namespace PlayHush
             riempio = true;
             try
             {
-                foreach (var c in Discendenti(Trova<StackPanel>("PannelloImpostazioni")).Concat(Discendenti(Trova<StackPanel>("Obiettivi"))))
+                foreach (var c in Discendenti(Trova<StackPanel>("PannelloImpostazioni")).Concat(Discendenti(Trova<Grid>("Guida"))).Concat(Discendenti(Trova<StackPanel>("Obiettivi"))))
                 {
                     string tag = c.Tag as string; if (tag == null || !tag.StartsWith("cfg:")) continue; tag = tag.Substring(4);
                     if (c is CheckBox) ((CheckBox)c).IsChecked = Acceso(config, "cfg." + tag);
-                    if (c is RadioButton) { var p = tag.Split('='); ((RadioButton)c).IsChecked = Testo(config, "cfg." + p[0]) == p[1]; }
+                    if (c is RadioButton) { var p = tag.Split('='); ((RadioButton)c).IsChecked = p[0] == "lingua" ? (p[1] == "en") == Lingua.Inglese : Testo(config, "cfg." + p[0]) == p[1]; }
                 }
-                var profilo = Trova<ComboBox>("Profilo"); profilo.Items.Clear(); profilo.Items.Add(new ComboBoxItem { Content = "Nessuno", Tag = 0 }); for (int i = 1; i <= 5; i++) profilo.Items.Add(new ComboBoxItem { Content = "Profilo " + i, Tag = i });
+                var profilo = Trova<ComboBox>("Profilo"); profilo.Items.Clear(); profilo.Items.Add(new ComboBoxItem { Content = Lingua.T("Nessuno"), Tag = 0 }); for (int i = 1; i <= 5; i++) profilo.Items.Add(new ComboBoxItem { Content = Lingua.T("Profilo " + i), Tag = i });
                 int n; int.TryParse(Testo(config, "cfg.potenza.profiloAfterburner"), out n); profilo.SelectedIndex = Math.Max(0, Math.Min(5, n));
-                var piano = Trova<ComboBox>("Piano"); piano.Items.Clear(); piano.Items.Add(new ComboBoxItem { Content = "Non cambiarlo", Tag = "" }); piano.SelectedIndex = 0; string scelto = Testo(config, "cfg.pianoEnergia");
+                var piano = Trova<ComboBox>("Piano"); piano.Items.Clear(); piano.Items.Add(new ComboBoxItem { Content = Lingua.T("Non cambiarlo"), Tag = "" }); piano.SelectedIndex = 0; string scelto = Testo(config, "cfg.pianoEnergia");
                 foreach (var x in Righe(Voce(config, "piani"))) { piano.Items.Add(new ComboBoxItem { Content = Testo(x, "nome"), Tag = Testo(x, "id") }); if (Testo(x, "id") == scelto) piano.SelectedIndex = piano.Items.Count - 1; }
-                if (!opz.Demo) Trova<CheckBox>("AvvioWindows").IsChecked = File.Exists(FileAvvio); else Trova<CheckBox>("AvvioWindows").IsChecked = true;
+                MostraAvvio();
                 string m = Testo(config, "cfg.modo"); v["spiegaModo"] = m == "osserva" ? "Misura la partita e non cambia niente." : m == "alterna" ? "Una partita con gli interventi e una senza, per confrontarle." : "Interviene a ogni partita e la misura.";
                 foreach (var p in programmi) Classifica(p);
             }
             finally { riempio = false; }
+            if (passo == 0 && Equals(Voce(config, "cfg.guidaVista"), false)) MostraGuida(Math.Max(1, opz.Passo));
             if (!string.IsNullOrEmpty(controlliVisti)) LeggiControlli();   // l'obiettivo può essere cambiato
         }
         static IEnumerable<FrameworkElement> Discendenti(DependencyObject d)
@@ -524,7 +535,7 @@ namespace PlayHush
                     if (!noti.TryGetValue(u.Nome, out r))
                     {
                         KeyValuePair<string, ImageSource> a; lock (aspetto) a = Aspetto(u.Nome, u.Percorso);
-                        r = new RigaProgramma { Chiave = u.Nome, Percorso = u.Percorso, Descrizione = a.Key, Icona = a.Value, Dettaglio = u.Nome + (u.Processi > 1 ? " · " + u.Processi + " processi" : "") }; programmi.Add(r);
+                        r = new RigaProgramma { Chiave = u.Nome, Percorso = u.Percorso, Descrizione = a.Key, Icona = a.Value, Dettaglio = u.Nome + (u.Processi > 1 ? " · " + u.Processi + Lingua.T(" processi") : "") }; programmi.Add(r);
                     }
                     r.CpuN = u.Cpu; r.RamN = u.RamMB; r.Cpu = u.Cpu < .05 ? "0 %" : u.Cpu.ToString("0.0", It) + " %"; r.Ram = u.RamMB >= 1024 ? (u.RamMB / 1024).ToString("0.0", It) + " GB" : u.RamMB.ToString("0") + " MB"; Classifica(r);
                 }
@@ -539,8 +550,40 @@ namespace PlayHush
 
         // ---------- Azioni ----------
 
-        void Apri(string file) { try { Process.Start(new ProcessStartInfo(file) { UseShellExecute = true }); } catch (Exception e) { MessageBox.Show(w, "Non riesco ad aprire " + file + "\n" + e.Message, "PlayHush"); } }
-        void ApriTesto(string nome, string iniziale) { var f = Path.Combine(opz.Dati, nome); if (!File.Exists(f)) { if (iniziale == null) { MessageBox.Show(w, "Il file non c'è ancora: si crea con la prima partita.", "PlayHush"); return; } File.WriteAllText(f, iniziale); } Process.Start("notepad.exe", "\"" + f + "\""); }
+        void Dillo(string testo) { MessageBox.Show(w, Lingua.T(testo), "PlayHush"); }
+        void MostraAvvio() { bool si = opz.Demo || File.Exists(Installazione.Avvio); Trova<CheckBox>("AvvioWindows").IsChecked = si; Trova<CheckBox>("AvvioGuida").IsChecked = si; }
+        void MostraPermesso(int s)
+        {
+            permessoFps = s; v["vediPermesso"] = Vedi(s == 2);
+            v["statoPermesso"] = s == 0 ? "Pronta: a ogni partita vedrai FPS e scatti." : s == 1 ? "Permesso dato: riavvia il PC per usarlo." : "Windows chiede un permesso per leggere i fotogrammi. Si dà una volta sola e vale dopo un riavvio.";
+        }
+        void ChiediPermesso()
+        {
+            v["vediPermesso"] = Visibility.Collapsed; v.Mostra();
+            ThreadPool.QueueUserWorkItem(delegate { Permessi.Chiedi(); int s = Permessi.StatoFps(); w.Dispatcher.BeginInvoke(new Action(() => { MostraPermesso(s); v.Mostra(); if (!string.IsNullOrEmpty(controlliVisti)) ponte.Invia("controlli"); })); });
+        }
+
+        // ---------- Guida iniziale e installazione ----------
+
+        void MostraGuida(int n)
+        {
+            passo = n; v["vediGuida"] = Vedi(n > 0); v["vediPagine"] = Vedi(n == 0); v["passoGuida"] = "Passo " + n + " di 3";
+            for (int i = 1; i <= 3; i++) v["vediGuida" + i] = Vedi(n == i);
+            v.Mostra();
+        }
+        void InstallaOra()
+        {
+            if (Testo(stato, "fase") == "gioco") { Dillo("Stai giocando. Chiudi il gioco, aspetta un minuto e riprova."); return; }
+            try
+            {
+                Installazione.Installa(opz.Dati);
+                Process.Start(Installazione.Eseguibile, "--dopo " + Process.GetCurrentProcess().Id + " --passo 2" + Installazione.ArgomentiDati(opz.Dati)); ponte.Invia("esci");
+            }
+            catch (Exception e) { Dillo("Installazione non riuscita: " + e.Message); }
+        }
+
+        void Apri(string file) { try { Process.Start(new ProcessStartInfo(file) { UseShellExecute = true }); } catch (Exception e) { Dillo("Non riesco ad aprire " + file + "\n" + e.Message); } }
+        void ApriTesto(string nome, string iniziale) { var f = Path.Combine(opz.Dati, nome); if (!File.Exists(f)) { if (iniziale == null) { Dillo("Il file non c'è ancora: si crea con la prima partita."); return; } File.WriteAllText(f, iniziale); } Process.Start("notepad.exe", "\"" + f + "\""); }
 
         void Premuto(object s, RoutedEventArgs e)
         {
@@ -560,6 +603,12 @@ namespace PlayHush
                 case "ordine:nonGioco": ponte.Invia("nonGioco"); break;
                 case "ordine:rileggi": ponte.Invia("rileggi"); break;
                 case "ordine:controlli": v["puoControllare"] = false; v["testoControlla"] = "Controllo…"; v["esitoControlli"] = "Controllo in corso"; v.Mostra(); controlliVisti = null; ponte.Controlli = ""; ponte.Invia("controlli"); break;
+                case "ordine:permessoFps": ChiediPermesso(); break;
+                case "guida:installa": InstallaOra(); break;
+                case "guida:avanti": MostraGuida(passo + 1); break;
+                case "guida:indietro": MostraGuida(passo - 1); break;
+                case "guida:rivedi": MostraGuida(1); break;
+                case "guida:fine": MostraGuida(0); ponte.Invia("voce", "guidaVista", true); break;
                 case "nvidia:applica": ApriConferma("applica"); break;
                 case "nvidia:indietro": ApriConferma("indietro"); break;
                 case "nvidia:annulla": ChiudiConferma(); v.Mostra(); break;
@@ -576,8 +625,8 @@ namespace PlayHush
             if (i != null && i.Tag is string && !riempio && !opz.Demo)
             {
                 bool si = i.IsChecked == true; if ((string)i.Tag != "avvio") { ponte.Invia("voce", ((string)i.Tag).Substring(4), si); return; }
-                try { ImpostaAvvio(si); } catch (Exception x) { MessageBox.Show(w, "Avvio automatico non cambiato: " + x.Message, "PlayHush"); }
-                riempio = true; i.IsChecked = File.Exists(FileAvvio); riempio = false; return;
+                try { Installazione.ImpostaAvvio(si, opz.Dati); } catch (Exception x) { Dillo("Avvio automatico non cambiato: " + x.Message); }
+                riempio = true; MostraAvvio(); riempio = false; return;
             }
             var c = e.OriginalSource as RadioButton; string tag = c == null || c.IsChecked != true ? null : c.Tag as string; if (tag == null) return;
             if (Pagine.Contains(tag)) { if (tag != pagina) VaiA(tag); }
@@ -608,15 +657,6 @@ namespace PlayHush
             Aggiorna();
         }
 
-        // Collegamento nella cartella Esecuzione automatica: stesso nome della versione 4, così la sostituisce
-        static string FileAvvio { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "PlayHush.lnk"); } }
-        void ImpostaAvvio(bool acceso)
-        {
-            if (!acceso) { File.Delete(FileAvvio); return; }
-            dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")); dynamic l = sh.CreateShortcut(FileAvvio);
-            l.TargetPath = Assembly.GetExecutingAssembly().Location; l.Arguments = "--nascosto --dati \"" + opz.Dati + "\""; l.WorkingDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location); l.WindowStyle = 1; l.Description = "PlayHush"; l.Save();
-        }
-
         // ---------- Immagini per la documentazione, con dati di esempio ----------
 
         void Scatta(string nome)
@@ -639,6 +679,9 @@ namespace PlayHush
                 w.UpdateLayout(); Scatta(p.ToLowerInvariant());
                 if (p == "ControlloPC") { Trova<ScrollViewer>(p).ScrollToEnd(); w.UpdateLayout(); w.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle); Scatta("consigli"); ApriConferma("applica"); Trova<ScrollViewer>(p).ScrollToEnd(); w.UpdateLayout(); w.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle); Scatta("conferma"); }
             }
+            for (int i = 1; i <= 3; i++) { MostraGuida(i); w.UpdateLayout(); w.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle); Scatta("guida" + i); }
+            // Per le prove: i testi che in inglese sono rimasti com'erano
+            if (Lingua.Inglese) File.WriteAllLines(Path.Combine(opz.Foto, "mancanti.txt"), Lingua.Mancanti.Keys);
             uscita = true; Application.Current.Shutdown();
         }
     }

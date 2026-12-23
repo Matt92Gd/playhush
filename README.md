@@ -16,6 +16,8 @@
   <a href="https://github.com/Matt92Gd/playhush/actions/workflows/controlli.yml"><img src="https://img.shields.io/github/actions/workflow/status/Matt92Gd/playhush/controlli.yml?style=flat-square&label=prove" alt="Esito delle prove automatiche"></a>
 </p>
 
+<p align="center"><b>Italiano</b> · <a href="README.en.md">English</a></p>
+
 <p align="center">
   <a href="https://github.com/Matt92Gd/playhush/releases/latest"><strong>Scarica</strong></a>
   &nbsp;·&nbsp;
@@ -59,14 +61,18 @@ Una conversione video, un modello AI rimasto in memoria, un limite di FPS diment
 
 ## 📥 Installazione rapida
 
-1. Scarica **`PlayHush.exe`** dall'[ultima versione](https://github.com/Matt92Gd/playhush/releases/latest) e mettilo in una cartella che non sposterai.
-2. Aprilo: è un solo file, non installa niente.
-3. In **Impostazioni** accendi **Avvia con Windows**. Da lì in poi resta vicino all'orologio e parte da solo quando giochi.
+1. Scarica **`PlayHush.exe`** dall'[ultima versione](https://github.com/Matt92Gd/playhush/releases/latest) e aprilo.
+2. Premi **Installa** e segui i tre passi della guida. Lo ritrovi nel menu Start.
+3. Accendi **Avvia con Windows**. Da lì in poi resta vicino all'orologio e parte da solo quando giochi.
 
-Per toglierlo: spegni **Avvia con Windows**, clic destro sull'icona → **Esci**, poi cancella il file.
+**Senza installarlo:** scegli *Usa senza installare*. È un solo file e funziona allo stesso modo.
+
+**Per aggiornarlo:** scarica il file nuovo e aprilo, al resto pensa lui. Impostazioni e partite restano.
+
+**Per toglierlo:** Impostazioni di Windows → App → App installate → PlayHush → Disinstalla. Ti chiede se cancellare anche impostazioni e cronologia. Se lo usi senza installarlo: spegni **Avvia con Windows**, clic destro sull'icona → **Esci**, poi cancella il file.
 
 > [!NOTE]
-> - **Serve:** Windows 10 o 11 aggiornato. Nient'altro da installare.
+> - **Serve:** Windows 10 o 11 aggiornato. Nient'altro da installare, e non serve essere amministratore.
 > - **Avviso di Windows:** il file non ha una firma digitale a pagamento, quindi SmartScreen può segnalarlo. Confronta il codice SHA-256 scritto nella pagina della versione, oppure [crealo da te dal codice](#-sviluppo-e-prove).
 > - **Da dove viene il file:** dalla 5.4 lo crea GitHub dal codice pubblico. Con [GitHub CLI](https://cli.github.com/) lo controlli così: `gh attestation verify PlayHush.exe --repo Matt92Gd/playhush`
 > - **Scheda NVIDIA:** consigliata. Con altre schede restano attivi gli interventi su processore, RAM e programmi, ma non le letture e i controlli della scheda video.
@@ -160,16 +166,14 @@ Dà un esito solo con 3 partite per parte, e solo se la peggiore di un gruppo ba
 
 ### Misurare gli FPS
 
-1. Se hai **RivaTuner Statistics Server** (arriva con MSI Afterburner), PresentMon può essere già incluso e viene trovato da solo. Altrimenti scaricalo dalla [pagina ufficiale](https://github.com/GameTechDev/PresentMon/releases) (il file `PresentMon-2…-x64.exe`) e scrivi il percorso in `fotogrammi.presentMon`.
-2. Dai al tuo utente il permesso di leggere le prestazioni. Apri PowerShell **come amministratore**, incolla la riga qui sotto e riavvia il PC:
+Il programma che li misura, [PresentMon](https://github.com/GameTechDev/PresentMon) di Intel, è già incluso. Windows però chiede un permesso per leggere i fotogrammi:
 
-```powershell
-Add-LocalGroupMember -SID S-1-5-32-559 -Member $env:USERNAME
-```
+1. Premi **Dai il permesso**, nella guida iniziale o in **Controllo PC**, e rispondi **Sì** a Windows.
+2. Riavvia il PC. Non dovrai rifarlo.
 
-Il programma cerca PresentMon anche nella cartella dei suoi dati, `%LOCALAPPDATA%\PlayHush`, e tra due versioni usa la più recente. Per separare i fotogrammi veri da quelli generati serve la 2.4 o successiva.
+Il pulsante fa una cosa sola: aggiunge il tuo utente al gruppo di Windows «Performance Log Users». È l'unico momento in cui servono i permessi di amministratore, e tutto il resto funziona anche senza.
 
-Per sapere se PresentMon è stato trovato apri **Controllo PC**.
+Se sul PC c'è un PresentMon più recente, per esempio quello di RivaTuner, usa quello.
 
 ## 📝 Configurazione
 
@@ -177,6 +181,7 @@ Le scelte più comuni sono nella pagina **Impostazioni**. Per le altre: **Impost
 
 | Voce | A cosa serve | Di base |
 | :--- | :--- | :--- |
+| `lingua` | `it` o `en` | quella di Windows |
 | `modo` | `attiva`, `osserva` (misura e basta) o `alterna` | `attiva` |
 | `cartelleGiochi` | altre cartelle dove tieni i giochi, per esempio `"D:\\Giochi\\*"` | vuoto |
 | `escludi` | programmi da non trattare mai come giochi | vuoto |
@@ -222,6 +227,7 @@ Le scelte più comuni sono nella pagina **Impostazioni**. Per le altre: **Impost
 
 - **Niente esce dal PC:** nessun account, nessuna statistica inviata. Parla solo con Ollama e ComfyUI, se li usi, agli indirizzi locali della configurazione.
 - **Dove sono i dati:** in `%LOCALAPPDATA%\PlayHush`. Ci trovi configurazione, registro e `partite.csv`, che si apre anche con Excel.
+- **Se lo togli:** impostazioni e partite restano, a meno che tu non scelga di cancellarle.
 - **File temporanei:** le misure dei fotogrammi si cancellano appena lette.
 
 ## 🔧 Sviluppo e prove
@@ -242,7 +248,9 @@ Le prove usano una cartella temporanea, finti server e un finto gioco. Coprono a
 | :--- | :--- |
 | `motore.ps1` | riconoscimento, interventi, misure, ripristino e Controllo PC |
 | `ciclo.ps1` | ciclo principale e ordini dalla finestra |
-| `src/` | programma e finestra (C# e XAML) |
+| `src/` | programma, finestra e installazione (C# e XAML) |
+| `src/Inglese.txt` | tutti i testi in inglese, uno per riga |
+| `terzi/` | PresentMon di Intel, con la sua licenza |
 | `compila.ps1` | crea `PlayHush.exe` |
 | `prove.ps1` | prove automatiche |
 | `config.esempio.json` | configurazione di partenza |
@@ -254,5 +262,7 @@ Le prove usano una cartella temporanea, finti server e un finto gioco. Coprono a
 ## 📄 Licenza
 
 [MIT](LICENSE): puoi usare, modificare e ridistribuire il codice, tenendo la nota di licenza. Il programma è fornito com'è, senza garanzie.
+
+PresentMon è di Intel Corporation, incluso senza modifiche con la sua [licenza MIT](terzi/PresentMon-LICENSE.txt).
 
 Progetto indipendente, non collegato a Microsoft, NVIDIA, MSI, Intel, Ollama, ComfyUI o Docker. I marchi sono dei rispettivi proprietari.

@@ -1,6 +1,6 @@
 # PlayHush: istruzioni per chi ci lavora
 
-Programma per Windows: un solo `.exe` in C# (finestra WPF) che contiene il motore in PowerShell 5.1, senza installazioni e senza permessi di amministratore. Tocca programmi veri mentre qualcuno gioca: prima di tutto non deve fare danni e deve saper rimettere tutto a posto.
+Programma per Windows: un solo `.exe` in C# (finestra WPF) che contiene il motore in PowerShell 5.1. Si installa da solo per l'utente, oppure si usa senza installarlo, sempre senza permessi di amministratore. Tocca programmi veri mentre qualcuno gioca: prima di tutto non deve fare danni e deve saper rimettere tutto a posto.
 
 ## Prima di iniziare
 - Spiega modifiche e risultati in italiano semplice.
@@ -11,6 +11,7 @@ Programma per Windows: un solo `.exe` in C# (finestra WPF) che contiene il motor
 - `ciclo.ps1`: ciclo principale, dati per la finestra e ordini che arrivano da lei.
 - `src/Programma.cs`: avvio, copia unica, motore in un thread separato. `Ponte` è l'unico contatto tra motore e finestra.
 - `src/Finestra.xaml`, `src/Finestra.cs`: aspetto e comportamento. `src/Sensori.cs`: letture leggere. `src/Nvidia.cs`: impostazioni globali del driver. `src/Icona.cs`: icona disegnata dal codice. `src/Esempio.cs`: dati inventati.
+- `src/Installazione.cs`: installa, aggiorna e toglie il programma; estrae PresentMon; permesso per gli FPS. `src/Lingua.cs`, `src/Inglese.txt`: traduzione. `terzi/`: PresentMon ufficiale e la sua licenza, che deve sempre viaggiare con lui.
 - `compila.ps1`: crea `PlayHush.exe` (non va nella repository).
 - `NOVITA.md`: una sezione `## versione` per ogni release. `.github/workflows/release.yml`: caricando il tag `vX.Y.Z` fa prove, exe, attestazione e release con quelle note. Caricare il tag significa pubblicare: solo con l'ok di chi gestisce il progetto.
 - `prove.ps1`: prove automatiche. `config.esempio.json`: configurazione di partenza.
@@ -34,11 +35,14 @@ Programma per Windows: un solo `.exe` in C# (finestra WPF) che contiene il motor
 - La diagnosi si calcola a partita finita o sul campione già letto: niente letture in più mentre si gioca.
 - I programmi si chiudono solo con le buone (`src/Chiusura.cs`): niente chiusura forzata. Chi ha ancora una finestra aperta dopo la X sta chiedendo qualcosa, quindi resta. I comandi da terminale non si toccano.
 - Niente «trucchi» senza una misura che li giustifichi (pulizia della standby list, timer, core assegnati al gioco, priorità alta al gioco).
+- **Lingue:** il codice ragiona e confronta in italiano; `Lingua.T` traduce solo quando un testo si mostra o si scrive nel registro. Ogni testo nuovo va anche in `src/Inglese.txt`: le prove falliscono se manca. Nomi delle colonne, codici e voci di configurazione non si traducono.
+- **Amministratore solo in un punto:** `--permesso-fps`, su richiesta di chi usa il programma, e aggiunge un utente al gruppo S-1-5-32-559. Niente altro va lì dentro.
+- **Disinstallando** si cancellano solo i file del programma, per nome. Mai cartelle intere: può esserci roba di altri.
 - Nessun dato personale nella repository: nomi, percorsi del PC, configurazioni vere.
 
 ## Regole tecniche
 - File `.ps1` in **UTF-8 con BOM e fine riga CRLF**, compatibili con **Windows PowerShell 5.1**. C# fino alla **versione 5**: è quella del compilatore incluso in Windows.
-- Immagini del README: `PlayHush.exe --foto cartella` (aggiungi `--chiaro` per il tema chiaro). Usano solo dati inventati.
+- Immagini del README: `PlayHush.exe --foto cartella` (aggiungi `--chiaro` per il tema chiaro, `--lingua en` per l'inglese). Usano solo dati inventati.
 - Dopo ogni modifica esegui tutte le prove (meno di un minuto: le tre parti girano insieme, `-Parte funzioni|programma|giro` ne esegue una sola). Usano solo una cartella temporanea:
   ```powershell
   powershell -NoProfile -ExecutionPolicy Bypass -File prove.ps1

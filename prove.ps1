@@ -66,6 +66,32 @@ function Foto([array]$righe) { $f = @{}; foreach ($r in $righe) { $f[$r[0]] = [p
 
 try {
     if ($Parte -eq 'funzioni') {
+    'Lingua'
+    Prova 'ogni testo del motore ha la sua versione inglese' {
+        Add-Type -Path "$qui\src\Lingua.cs"; $L = [PlayHush.Lingua]; $L::Carica([IO.File]::ReadAllText("$qui\src\Inglese.txt")); $L::Scegli('en')
+        try {
+            $modello = { param($a) if ($a -is [Management.Automation.Language.StringConstantExpressionAst]) { return $a.Value }
+                $t = $a.Extent.Text; $b = $a.Extent.StartOffset; $pos = 0; $o = ''; foreach ($e in $a.NestedExpressions) { $o += $t.Substring($pos, $e.Extent.StartOffset - $b - $pos) + '7'; $pos = $e.Extent.EndOffset - $b }; ($o + $t.Substring($pos)).Trim('"') -replace '`"', '"' }
+            foreach ($f in 'motore.ps1', 'ciclo.ps1') {
+                $albero = [Management.Automation.Language.Parser]::ParseFile("$qui\$f", [ref]$null, [ref]$null)
+                # Le frasi con un pezzo facoltativo attaccato si provano più sotto, già composte. Quello che si legge: primo testo di chi scrive nel registro, avvisa, segna o si ferma con un errore
+                $dice = $albero.FindAll({ param($a) ($a -is [Management.Automation.Language.CommandAst] -and "$($a.CommandElements[0])" -in 'Scrivi', 'Avvisa', 'Notifica', 'Segna', '$e', '$r') -or $a -is [Management.Automation.Language.ThrowStatementAst] }, $true)
+                foreach ($c in $dice) { $parti = if ($c -is [Management.Automation.Language.CommandAst]) { $c.CommandElements | Select-Object -Skip 1 } else { $c.Pipeline.PipelineElements.Expression }
+                    foreach ($x in $parti) { if ($x -is [Management.Automation.Language.ExpandableStringExpressionAst] -or $x -is [Management.Automation.Language.StringConstantExpressionAst]) { $t = & $modello $x; if ($t -match '[a-zà-ù]{3} \S*[a-zà-ù]{2}' -and $t -notmatch '\p{L}7|^7 i giochi') { [void]$L::T($t) } } } }
+            }
+            # E quello che nasce mettendo insieme più pezzi
+            $nv = @{ $NvVSync = $VSyncNo; $NvGsync = 1; $NvVrr = 1; $NvLatenza = 1; $NvCache = 1024; $NvTexture = 20; $NvPotenza = 1; $NvDlss = 1 }
+            $r = @(Consigli-Nvidia $nv 144; Consigli-Nvidia @{} 60; Avvisi-Schermo 240 $nv $true 120 ([pscustomobject]@{ Titolo = 'X'; Presentazione = 'Composed: Flip' })); foreach ($x in $r) { foreach ($k in 'Nome', 'Testo', 'Ora', 'Dopo') { [void]$L::T("$($x.$k)") } }
+            foreach ($n in 'scheda video', 'processore', 'memoria video', 'misto', 'limite 60', 'limite 120 RivaTuner', 'limite 120 nel Pannello NVIDIA', 'limite 144 dello schermo') { $s = Spiega-Freno ([pscustomobject]@{ Freno = $n }); [void]$L::T($s.Nome); [void]$L::T($s.Testo) }
+            foreach ($x in @(Righe-Partita ([pscustomobject]@{ FpsMedi = 90.5; Fps1Low = 60; FpsVeri = 45; ScattiAlMinuto = 1.5; FotogrammaPeggioreMs = 40; WattMedi = 100; OccupazioneVideo = 90; LimiteWattMinimo = 220; GradiMassimi = 60; RamLiberaMinimaGB = 3; MemoriaVideoMassimaGB = 9; RamPiena = 'a 1 GB'; Controller = '21:07' }))) { [void]$L::T($x) }
+            foreach ($x in 'Bilanciamento: a 1 usava 3 thread, ora cede il passo al gioco', 'Bilanciamento: a 1 usava 3 thread, ora cede il passo al gioco e resta su 2 core') { [void]$L::T($x) }
+            [void]$L::T((Testo-Disco ([pscustomobject]@{ Nome = 'X'; Lettera = 'X'; Scollegamenti = 1; Errori = 3; Ultimo = Get-Date })))
+            Uguale $L::T('X: 30 minuti, 37,1 FPS veri, 73,5 con quelli generati. Cosa frenava: forse il processore. Controller scollegato alle 21:07. Tra 60 secondi riapro i programmi chiusi') "X: 30 minutes, 37.1 real FPS, 73.5 including generated ones. What held it back: maybe the processor. Controller disconnected at 21:07. I'll reopen the closed programs in 60 seconds"
+            $resto = @($L::Mancanti.Keys | Where-Object { $_ -cnotmatch '^(X|X \(X|a 1 GB|a 1|7+|intervalloSecondi|bilanciamento\.coreConcessi)$' }); Uguale ($resto -join ' | ') '' 'senza traduzione:'
+        } finally { $L::Scegli('it') }
+        Uguale $L::T('Scheda video') 'Scheda video' 'in italiano resta uguale:'
+    }
+
     'File'
     Prova 'gli script sono UTF-8 con BOM e senza errori di sintassi' {
         foreach ($f in Get-ChildItem "$qui\*.ps1") {
@@ -454,9 +480,31 @@ try {
     if ($Parte -eq 'programma') {
     'Programma'
     Prova 'si compila con quello che c''è in Windows, con la versione giusta' { $r = & "$qui\compila.ps1" -Uscita $exe; Vero (Test-Path $exe) "$r"; Uguale (Get-Item $exe).VersionInfo.FileVersion "$Versione.0"; Vero ($r -notmatch 'warning') "$r" }
-    Prova 'tutte le pagine si disegnano, tema scuro e chiaro' {
-        foreach ($t in '', ' --chiaro') { $p = Start-Process $exe "--foto `"$tmp\foto`"$t" -PassThru -RedirectStandardError "$tmp\foto.txt"; if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'bloccato' }; Uguale (Get-Content "$tmp\foto.txt" -Raw) '' 'errori' }
-        Uguale @(Get-ChildItem "$tmp\foto\*.png" | Where-Object Length -gt 30000).Count 16
+    Prova 'tutte le pagine si disegnano, tema scuro e chiaro, in italiano e in inglese' {
+        $giri = foreach ($l in 'it', 'en') { foreach ($t in '', ' --chiaro') { $n = "$l$($t.Trim())"; $p = Start-Process $exe "--foto `"$tmp\foto-$l`" --lingua $l$t" -PassThru -RedirectStandardError "$tmp\$n.txt"; [void]$p.Handle; [pscustomobject]@{ P = $p; Nome = $n } } }
+        foreach ($x in $giri) { if (-not $x.P.WaitForExit(60000)) { $x.P.Kill(); throw "bloccato: $($x.Nome)" }; Uguale (Get-Content "$tmp\$($x.Nome).txt" -Raw) '' "errori $($x.Nome)" }
+        foreach ($l in 'it', 'en') { Uguale @(Get-ChildItem "$tmp\foto-$l\*.png" | Where-Object Length -gt 15000).Count 22 $l }
+    }
+    Prova 'in inglese nella finestra non resta niente in italiano' {
+        # Restano com'erano solo i nomi propri, le date e i programmi inventati dei dati di esempio
+        $resto = @(Get-Content "$tmp\foto-en\mancanti.txt" -Encoding UTF8 | Where-Object { $_ -notmatch '^(PlayHush|llm-7b|converter|cloudsync|Example .*|example \(78%|\d+ \w{3}, [\d:]+)$' }); Uguale ($resto -join ' | ') ''
+    }
+    Prova 'si installa, si aggiorna e si toglie senza lasciare niente' {
+        $b = "$tmp\inst"; $dati = "$b\Locale\PlayHush"; $qui2 = "$b\Locale\Programs\PlayHush\PlayHush.exe"; [void](New-Item -ItemType Directory -Force $dati); Set-Content "$dati\config.json" '{}'; Set-Content "$dati\partite.csv" 'x'; Set-Content "$dati\mio.txt" 'x'
+        $fai = { param($chi, $cosa) $p = Start-Process $chi "--base `"$b`" $cosa" -PassThru; [void]$p.Handle; if (-not $p.WaitForExit(30000)) { $p.Kill(); throw "bloccato: $cosa" }; Uguale $p.ExitCode 0 $cosa }
+        $voce = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PlayHushProva'
+        try {
+            & $fai $exe '--installa'; & $fai $exe '--installa'
+            Uguale (Get-FileHash $qui2).Hash (Get-FileHash $exe).Hash 'copia'; Vero (Test-Path "$b\Menu\PlayHush.lnk") 'menu Start'; Vero (-not (Test-Path "$b\Avvio\PlayHush.lnk")) 'avvio automatico non chiesto'
+            Uguale (Get-ItemProperty $voce).DisplayVersion $Versione; Vero ((Get-ItemProperty $voce).UninstallString -like '*--disinstalla') 'comando per togliere'
+            & $fai $qui2 '--disinstalla --silenzioso'
+            Aspetta { -not (Test-Path (Split-Path $qui2)) } 20 'programma tolto'; Vero (-not (Test-Path "$b\Menu\PlayHush.lnk")) 'menu rimasto'; Vero (-not (Test-Path $voce)) 'voce rimasta'; Vero (Test-Path "$dati\partite.csv") 'le partite dovevano restare'
+            & $fai $exe '--installa'; & $fai $exe '--disinstalla --silenzioso --tutto'
+            Uguale (@(Get-ChildItem $dati).Name -join ',') 'mio.txt' 'nella cartella dei dati resta solo ciò che non è nostro:'; Vero (-not (Test-Path $qui2)) 'programma rimasto'
+        } finally { Remove-Item $voce -ErrorAction SilentlyContinue }
+    }
+    Prova 'il permesso per gli FPS accetta solo un utente' {
+        foreach ($s in 'S-1-5-32-544', 'S-1-1-0', 'Administrators', 'S-1-5-21-1 /add') { $p = Start-Process $exe "--permesso-fps `"$s`"" -PassThru; [void]$p.Handle; Vero ($p.WaitForExit(15000)) 'bloccato'; Uguale $p.ExitCode 87 $s }
     }
 
     }
@@ -466,7 +514,7 @@ try {
         # Copie di ping con nomi unici, così le prove non scambiano altri programmi per i loro
         $nomeG = "fintogioco$PID"; $nomeF = "fintofondo$PID"; Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\$nomeG.exe"; Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\$nomeF.exe"
         $d = "$tmp\giro"; [void](New-Item -ItemType Directory $d)
-        Set-Content "$d\config.json" "{`"intervalloSecondi`":1,`"attesaRipristino`":4,`"notificaFine`":false,`"sfondo`":{`"attivo`":false},`"ollama`":{`"indirizzo`":`"http://127.0.0.1:9`"},`"comfyui`":{`"azione`":`"niente`"},`"rallentaSempre`":[`"$nomeF`"],`"alleggerisciRam`":[`"$nomeF`"],`"potenza`":{`"controlla`":false}}"
+        Set-Content "$d\config.json" "{`"lingua`":`"it`",`"intervalloSecondi`":1,`"attesaRipristino`":4,`"notificaFine`":false,`"sfondo`":{`"attivo`":false},`"ollama`":{`"indirizzo`":`"http://127.0.0.1:9`"},`"comfyui`":{`"azione`":`"niente`"},`"rallentaSempre`":[`"$nomeF`"],`"alleggerisciRam`":[`"$nomeF`"],`"potenza`":{`"controlla`":false}}"
         $avvia = { Start-Process $exe "--nascosto --prova $nomeG --dati `"$d`"" -PassThru }
         $fondo = Start-Process "$tmp\$nomeF.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; $fondo.PriorityClass = 'Normal'
         $reg = { Get-Content "$d\game-watch.log" -Encoding UTF8 -ErrorAction SilentlyContinue }
@@ -496,6 +544,7 @@ try {
                 $script:g = Start-Process "$tmp\$nomeG.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Aspetta { (& $reg) -like '*modo osserva*GIOCO*' -or (& $reg) -like '*GIOCO rilevato*modo osserva*' } 40 'ingresso'; Start-Sleep 3
                 Uguale (& $classe) 'Normal'; Uguale (Test-Path "$d\in-gioco.flag") $false; Stop-Process -Id $script:g.Id; Aspetta { @(Import-Csv "$d\partite.csv" -Delimiter ';' | Where-Object Modo -eq 'osserva').Count -eq 1 } 15 'rapporto'
             }
+            Prova 'PresentMon è incluso e si estrae da solo' { Uguale (Get-FileHash "$d\PresentMon-2.6.1-x64.exe").Hash (Get-FileHash "$qui\terzi\PresentMon-2.6.1-x64.exe").Hash; Vero (Test-Path "$d\PresentMon-LICENSE.txt") 'licenza'; Vero ((& $reg) -like '*PresentMon trovato*') 'non trovato' }
             Prova 'nessun errore nel registro' { $e = @((& $reg) -like '* errore*'); Uguale $e.Count 0 ($e -join ' | ') }
         } finally { foreach ($p in $script:w, $script:g, $fondo) { if ($p) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }; Get-Process $nomeG -ErrorAction SilentlyContinue | Stop-Process -Force }
         if ($script:no) { 'Registro del giro:'; & $reg | ForEach-Object { "    $_" } }

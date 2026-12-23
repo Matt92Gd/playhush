@@ -37,6 +37,7 @@ function Pubblica-Partite {
 
 function Carica-Config {
     $script:Cfg = Leggi-Config $FileConfig
+    [PlayHush.Lingua]::Scegli($Cfg.lingua)
     $script:Cartelle = Trova-CartelleGiochi
 }
 
@@ -133,6 +134,7 @@ function Esegui-Ordine($o) {
 # ---------- Avvio e ciclo ----------
 
 $script:Cfg = Config-Base
+if (-not (Test-Path -LiteralPath $FileConfig)) { Scrivi-Voce $FileConfig 'guidaVista' $false }   # primo avvio
 try { Carica-Config } catch { $script:Guasto = $_.Exception.Message; Scrivi "Configurazione da correggere: $($script:Guasto)" }
 $script:PresentMon = Trova-PresentMon
 if ((Test-Path -LiteralPath $FileLog) -and (Get-Item -LiteralPath $FileLog).Length -gt 1MB) { Move-Item -LiteralPath $FileLog "$FileLog.vecchio" -Force }
