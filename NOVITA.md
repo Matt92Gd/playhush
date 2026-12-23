@@ -1,5 +1,13 @@
 # Novità
 
+## 6.2.0
+
+**Due controlli in più sui dischi, in Controllo PC.** *(English below)*
+- **Scritture del driver NVIDIA:** alcuni driver scrivono di continuo su un file di log e consumano l'SSD. PlayHush guarda quanto scrivono, non la versione, quindi vale anche per i driver futuri. Legge una volta all'ora, mai mentre giochi, e avvisa solo se si passa da pochi MB a diversi GB all'ora.
+- **Dischi USB che si scollegano:** se il disco è tornato da solo in pochi secondi lo dice, e consiglia di cambiare prima il cavo e poi la porta.
+
+**In English.** Two more drive checks in the PC check page. PlayHush now notices when the NVIDIA driver keeps writing gigabytes to your SSD: it looks at how much is written, not at the driver version, so it works with future drivers too. It reads once an hour, never while you play. For USB drives that disconnect, it now says when the drive came back on its own within seconds, and suggests changing the cable first, then the port.
+
 ## 6.1.0
 
 **Reagisce prima a chi disturba, ed è più solido.** *(English below)*

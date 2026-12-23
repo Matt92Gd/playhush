@@ -15,7 +15,7 @@ try {
     $ps = (Get-ChildItem "$env:WINDIR\Microsoft.NET\assembly\GAC_MSIL\System.Management.Automation\*\System.Management.Automation.dll" | Select-Object -First 1).FullName
     $argomenti = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001', '/warn:4', "/out:$Uscita", "/win32icon:$tmp\icona.ico", "/win32manifest:$src\app.manifest",
         "/lib:$net\WPF", '/r:PresentationFramework.dll,PresentationCore.dll,WindowsBase.dll', "/r:$net\System.Xaml.dll", "/r:$ps", '/r:System.dll,System.Core.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Management.dll,System.Web.Extensions.dll,Microsoft.CSharp.dll',
-        "/resource:$PSScriptRoot\motore.ps1,motore.ps1", "/resource:$PSScriptRoot\ciclo.ps1,ciclo.ps1", "/resource:$src\Finestra.xaml,Finestra.xaml", "/resource:$src\Inglese.txt,Inglese.txt", "/resource:$PSScriptRoot\terzi\PresentMon-2.6.1-x64.exe,PresentMon-2.6.1-x64.exe", "/resource:$PSScriptRoot\terzi\PresentMon-LICENSE.txt,PresentMon-LICENSE.txt", "$tmp\Versione.cs") + @(Get-ChildItem "$src\*.cs" | ForEach-Object FullName)
+        "/resource:$PSScriptRoot\motore.ps1,motore.ps1", "/resource:$PSScriptRoot\controllo.ps1,controllo.ps1", "/resource:$PSScriptRoot\ciclo.ps1,ciclo.ps1", "/resource:$src\Finestra.xaml,Finestra.xaml", "/resource:$src\Inglese.txt,Inglese.txt", "/resource:$PSScriptRoot\terzi\PresentMon-2.6.1-x64.exe,PresentMon-2.6.1-x64.exe", "/resource:$PSScriptRoot\terzi\PresentMon-LICENSE.txt,PresentMon-LICENSE.txt", "$tmp\Versione.cs") + @(Get-ChildItem "$src\*.cs" | ForEach-Object FullName)
     & "$net\csc.exe" $argomenti
     if ($LASTEXITCODE -ne 0) { throw "compilazione fallita: $LASTEXITCODE" }
     "Creato $Uscita (versione $versione, $([math]::Round((Get-Item $Uscita).Length / 1KB)) KB)"

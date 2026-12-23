@@ -110,7 +110,8 @@ Tutte le versioni sono in [NOVITA.md](NOVITA.md).
 **Trova le prestazioni perse** (pagina Controllo PC: niente cambia da solo, decidi tu)
 - **Consigli per il Pannello NVIDIA:** per ogni voce il valore di adesso, quello consigliato e il motivo. Scegli tu l'obiettivo: massimi FPS, equilibrato o qualità. **Applica** ti mostra cosa cambia, aspetta la conferma e salva i valori di prima; **Torna a prima** li rimette.
 - **Schermo:** frequenza bassa, limite di FPS dimenticato in RivaTuner o nel Pannello NVIDIA, G-Sync acceso ma saltato dal gioco, MPO spento.
-- **Dischi USB:** avvisa se il disco dei giochi si è scollegato o ha dato errori negli ultimi 7 giorni, anche quando avvii un gioco che sta lì sopra.
+- **Dischi USB:** avvisa se il disco dei giochi si è scollegato o ha dato errori negli ultimi 7 giorni, anche quando avvii un gioco che sta lì sopra. Dice anche se è tornato da solo in pochi secondi.
+- **Scritture del driver NVIDIA:** avvisa se il driver scrive GB all'ora sull'SSD invece dei soliti MB, con qualsiasi versione.
 - **Resto del PC:** RAM senza EXPO o XMP, Resizable BAR spento, scheda in uno slot lento, dischi pieni.
 
 **Controlla la scheda video**
@@ -266,7 +267,8 @@ Le prove usano una cartella temporanea, finti server e un finto gioco. Coprono a
 
 | File | Cosa contiene |
 | :--- | :--- |
-| `motore.ps1` | riconoscimento, interventi, misure, ripristino e Controllo PC |
+| `motore.ps1` | riconoscimento, interventi, misure e ripristino |
+| `controllo.ps1` | Controllo PC, dischi e impostazioni NVIDIA |
 | `ciclo.ps1` | ciclo principale e ordini dalla finestra |
 | `src/` | programma, finestra e installazione (C# e XAML) |
 | `src/Inglese.txt` | tutti i testi in inglese, uno per riga |

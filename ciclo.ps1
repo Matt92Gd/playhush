@@ -87,6 +87,7 @@ function Un-Giro {
             }
         }
     } elseif (-not $script:Pausa) {
+        try { Controlla-Scritture } catch { Scrivi "  scritture NVIDIA non lette: $($_.Exception.Message)" }
         $trovato = Cerca-Gioco (Uso-3D)
         if ($trovato) { $script:sopra++ } else { $script:sopra = 0 }
         if ($trovato -and ($trovato.Noto -or $script:sopra -ge $Cfg.letturePerEntrare)) {

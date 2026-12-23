@@ -82,7 +82,8 @@ A video conversion, an AI model left in memory, a forgotten FPS limit: these are
 **Finds lost performance** (PC check page: nothing changes on its own, you decide)
 - **NVIDIA Control Panel suggestions:** for each setting the current value, the suggested one and the reason. You pick the goal: maximum FPS, balanced or quality. **Apply** shows what changes, waits for confirmation and saves the previous values; **Undo changes** puts them back.
 - **Display:** low refresh rate, a forgotten FPS limit in RivaTuner or the NVIDIA Control Panel, G-Sync on but bypassed by the game, MPO off.
-- **USB drives:** warns if the drive with your games disconnected or gave errors in the last 7 days.
+- **USB drives:** warns if the drive with your games disconnected or gave errors in the last 7 days, and says if it came back on its own within seconds.
+- **NVIDIA driver writes:** warns if the driver writes GB per hour to your SSD instead of the usual MB, whatever its version.
 - **Rest of the PC:** RAM without EXPO or XMP, Resizable BAR off, card in a slow slot, full drives.
 
 **Checks the graphics card**

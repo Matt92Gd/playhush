@@ -7,7 +7,8 @@ Programma per Windows: un solo `.exe` in C# (finestra WPF) che contiene il motor
 - Leggi `README.md`, poi `git status` e gli ultimi commit.
 
 ## File
-- `motore.ps1`: tutte le funzioni, versione e valori di base (`Config-Base`). Non fa niente da solo, così le prove possono caricarlo.
+- `motore.ps1`: le funzioni del motore, versione e valori di base (`Config-Base`). Non fa niente da solo, così le prove possono caricarlo.
+- `controllo.ps1`: Controllo PC, dischi USB, scritture e impostazioni NVIDIA. Si carica dopo `motore.ps1` e, come lui, non fa niente da solo.
 - `ciclo.ps1`: ciclo principale, dati per la finestra e ordini che arrivano da lei.
 - `src/Programma.cs`: avvio, copia unica, motore in un thread separato. `Ponte` è l'unico contatto tra motore e finestra.
 - `src/Finestra.xaml`, `src/Finestra.cs`: aspetto e comportamento. `src/Sensori.cs`: letture leggere. `src/Scheda.cs`: scheda NVIDIA letta dal driver (NVML), per finestra e motore. `src/Vedetta.cs`: mentre si gioca guarda ogni 2 secondi (1 se c'è un sospetto) chi pesa e avvisa il motore. `src/Nvidia.cs`: impostazioni globali del driver. `src/Icona.cs`: icona disegnata dal codice. `src/Esempio.cs`: dati inventati.

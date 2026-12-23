@@ -202,7 +202,7 @@ namespace PlayHush
                 {
                     r.ApartmentState = ApartmentState.MTA; r.Open();
                     r.SessionStateProxy.SetVariable("Ponte", ponte); r.SessionStateProxy.SetVariable("Dati", o.Dati); r.SessionStateProxy.SetVariable("Prova", o.Prova);
-                    foreach (var f in new[] { "motore.ps1", "ciclo.ps1" })
+                    foreach (var f in new[] { "motore.ps1", "controllo.ps1", "ciclo.ps1" })
                         using (var p = PowerShell.Create()) { p.Runspace = r; p.AddScript(Risorsa(f), false); Ascolta(p, x => Annota(o, x)); p.Invoke(); }
                 }
             }

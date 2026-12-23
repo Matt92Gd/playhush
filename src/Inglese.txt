@@ -426,10 +426,20 @@ si è scollegato {0} => disconnected {0}
 ha dato {0} => gave {0}
 si è scollegato {0} e ha dato {1} => disconnected {0} and gave {1}
 {0}:) {1} negli ultimi 7 giorni, l'ultima volta il {2} alle {3}. Se non l'hai staccato tu, prova un'altra porta USB e un altro cavo: un gioco installato qui può bloccarsi. => {0}:) {1} in the last 7 days, most recently on {2} (day/month) at {3}. If you didn't unplug it yourself, try another USB port and another cable: a game installed here may freeze.
+{0}:) {1} negli ultimi 7 giorni, l'ultima volta il {2} alle {3}, ed è tornato da solo dopo {4}. Così in fretta di solito è colpa di cavo, porta o disco: cambia prima il cavo, poi la porta USB. Un gioco installato qui può bloccarsi. => {0}:) {1} in the last 7 days, most recently on {2} (day/month) at {3}, and came back on its own after {4}. That fast it's usually the cable, the port or the drive: change the cable first, then the USB port. A game installed here may freeze.
+un secondo => one second
+{0} secondi => {0} seconds
 Il gioco è sul disco USB {0}: nessun problema negli ultimi 7 giorni => The game is on USB drive {0}: no problems in the last 7 days
 Il gioco è su un disco USB. {0} => The game is on a USB drive. {0}
 Dischi USB con giochi => USB drives with games
 {0} nessuno scollegamento e nessun errore negli ultimi 7 giorni. => {0} no disconnections and no errors in the last 7 days.
+
+# Scritture NVIDIA
+Scritture del driver NVIDIA => NVIDIA driver disk writes
+Normali: circa {0} MB all'ora con il driver {1}. => Normal: about {0} MB per hour with driver {1}.
+{0} scrive circa {1} GB all'ora con il driver {2}. È troppo, e consuma l'SSD senza motivo: cerca un driver più recente, oppure torna a quello che usavi prima. => {0} writes about {1} GB per hour with driver {2}. That's too much and wears out the SSD for nothing: look for a newer driver, or go back to the one you used before.
+{0} scrive circa {1} GB all'ora con il driver {2}. Se registri il gioco o usi il Replay immediato è normale. Altrimenti prova a spegnere l'overlay nell'app NVIDIA. => {0} writes about {1} GB per hour with driver {2}. If you record gameplay or use Instant Replay, that's normal. Otherwise try turning off the overlay in the NVIDIA app.
+scritture NVIDIA non lette: {0} => NVIDIA disk writes not read: {0}
 
 # Schermo
 G-Sync => G-Sync

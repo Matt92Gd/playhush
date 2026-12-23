@@ -31,7 +31,7 @@ function Vero($x, $cosa) { if (-not $x) { throw $cosa } }
 function Errore([scriptblock]$b, $testo) { try { & $b } catch { if ($_.Exception.Message -like "*$testo*") { return }; throw "errore diverso: $($_.Exception.Message)" }; throw "doveva dare errore: $testo" }
 function Aspetta([scriptblock]$cond, $secondi, $cosa) { $f = (Get-Date).AddSeconds($secondi); while ((Get-Date) -lt $f) { if (& $cond) { return }; Start-Sleep -Milliseconds 300 }; throw "tempo scaduto: $cosa" }
 
-. "$qui\motore.ps1"
+. "$qui\motore.ps1"; . "$qui\controllo.ps1"
 $Dati = $tmp; $FileLog = "$tmp\log.txt"; $FilePartite = "$tmp\partite.csv"; $FileStato = "$tmp\in-gioco.flag"; $FileMemorie = "$tmp\memoria.json"; $FileNvidia = "$tmp\nvidia-prima.json"; $Prova = ''
 $Cfg = Config-Base; $script:Cartelle = Trova-CartelleGiochi
 if ($Parte -eq 'funzioni') {
@@ -88,7 +88,7 @@ try {
         try {
             $modello = { param($a) if ($a -is [Management.Automation.Language.StringConstantExpressionAst]) { return $a.Value }
                 $t = $a.Extent.Text; $b = $a.Extent.StartOffset; $pos = 0; $o = ''; foreach ($e in $a.NestedExpressions) { $o += $t.Substring($pos, $e.Extent.StartOffset - $b - $pos) + '7'; $pos = $e.Extent.EndOffset - $b }; ($o + $t.Substring($pos)).Trim('"') -replace '`"', '"' }
-            foreach ($f in 'motore.ps1', 'ciclo.ps1') {
+            foreach ($f in 'motore.ps1', 'controllo.ps1', 'ciclo.ps1') {
                 $albero = [Management.Automation.Language.Parser]::ParseFile("$qui\$f", [ref]$null, [ref]$null)
                 # Le frasi con un pezzo facoltativo attaccato si provano più sotto, già composte. Quello che si legge: primo testo di chi scrive nel registro, avvisa, segna o si ferma con un errore
                 $dice = $albero.FindAll({ param($a) ($a -is [Management.Automation.Language.CommandAst] -and "$($a.CommandElements[0])" -in 'Scrivi', 'Avvisa', 'Notifica', 'Segna', '$e', '$r') -or $a -is [Management.Automation.Language.ThrowStatementAst] }, $true)
@@ -102,8 +102,10 @@ try {
             foreach ($x in @(Righe-Partita ([pscustomobject]@{ FpsMedi = 90.5; Fps1Low = 60; FpsVeri = 45; ScattiAlMinuto = 1.5; FotogrammaPeggioreMs = 40; WattMedi = 100; OccupazioneVideo = 90; LimiteWattMinimo = 220; GradiMassimi = 60; RamLiberaMinimaGB = 3; MemoriaVideoMassimaGB = 9; RamPiena = 'a 1 GB'; Controller = '21:07' }))) { [void]$L::T($x) }
             foreach ($x in 'Bilanciamento: a 1 usava 3 thread, ora cede il passo al gioco', 'Bilanciamento: a 1 usava 3 thread, ora cede il passo al gioco e resta su 2 core') { [void]$L::T($x) }
             [void]$L::T((Testo-Disco ([pscustomobject]@{ Nome = 'X'; Lettera = 'X'; Scollegamenti = 1; Errori = 3; Ultimo = Get-Date })))
+            foreach ($x in 1, 4) { [void]$L::T((Testo-Disco ([pscustomobject]@{ Nome = 'X'; Lettera = 'X'; Scollegamenti = 1; Errori = 0; Ultimo = Get-Date; Rientro = $x }))) }
+            foreach ($x in @{ N = 'NVDisplay.Container'; G = 6.2 }, @{ N = 'nvcontainer'; G = 3 }, @{ N = 'nvcontainer'; G = 0.01 }) { [void]$L::T((Voce-Scritture @([pscustomobject]@{ Nome = $x.N; GBOra = $x.G }) '621.47').Testo) }
             Uguale $L::T('X: 30 minuti, 37,1 FPS veri, 73,5 con quelli generati. Cosa frenava: forse il processore. Controller scollegato alle 21:07. Tra 60 secondi riapro i programmi chiusi') "X: 30 minutes, 37.1 real FPS, 73.5 including generated ones. What held it back: maybe the processor. Controller disconnected at 21:07. I'll reopen the closed programs in 60 seconds"
-            $resto = @($L::Mancanti.Keys | Where-Object { $_ -cnotmatch '^(X|X \(X|a 1 GB|a 1|7+|intervalloSecondi|bilanciamento\.coreConcessi)$' }); Uguale ($resto -join ' | ') '' 'senza traduzione:'
+            $resto = @($L::Mancanti.Keys | Where-Object { $_ -cnotmatch '^(X|X \(X|nvcontainer|NVDisplay\.Container|a 1 GB|a 1|7+|intervalloSecondi|bilanciamento\.coreConcessi)$' }); Uguale ($resto -join ' | ') '' 'senza traduzione:'
         } finally { $L::Scegli('it') }
         Uguale $L::T('Scheda video') 'Scheda video' 'in italiano resta uguale:'
     }
@@ -380,6 +382,39 @@ try {
             function Dischi-Usb { $d }; $script:Fatto = @{}; $script:avvisi = 0; function Avvisa($t) { $script:avvisi++ }
             $g = [pscustomobject]@{ Percorso = 'X:\Giochi\a.exe' }; Controlla-Disco $g; Controlla-Disco $g; Uguale $script:avvisi 1 'avvisa una volta per problema'; Uguale $script:Fatto.disco.Esito 'attenzione'
             $script:Fatto = @{}; Controlla-Disco ([pscustomobject]@{ Percorso = 'Y:\a.exe' }); Uguale $script:Fatto.disco.Esito 'ok'; $script:Fatto = @{}; Controlla-Disco ([pscustomobject]@{ Percorso = 'C:\a.exe' }); Uguale $script:Fatto.Count 0
+        }
+    }
+
+    Prova 'dice se il disco è tornato da solo in pochi secondi' {
+        & {
+            $ora = Get-Date; $script:dopo = 1.4; function Collegamento-Usb($n) { 'USB\UNO' }; function Arrivo-Usb($id) { $ora.AddSeconds($script:dopo) }
+            function Eventi-Scollegamento($dal) { [pscustomobject]@{ Ora = $ora; Dispositivo = 'USB\UNO' } }; function Eventi-Disco($dal) { if ($script:poi) { [pscustomobject]@{ Ora = $ora.AddMinutes(5); Numero = 1 } } }
+            $d = [pscustomobject]@{ Lettera = 'X'; Numero = 1; Nome = 'Uno' }; $testo = { Testo-Disco @(Problemi-Dischi $d)[0] }
+            Vero ((& $testo) -like '*tornato da solo dopo un secondo.*cambia prima il cavo*') (& $testo)
+            foreach ($x in 300, -60) { $script:dopo = $x; Vero ((& $testo) -like '*Se non l''hai staccato tu*') "rientro $x" }   # tornato con calma, oppure arrivo non ancora aggiornato
+            $script:dopo = 1; $script:poi = $true; Vero ((& $testo) -notlike '*tornato da solo*') 'l''ultimo problema è un errore, non uno scollegamento'; $script:poi = $false
+        }
+    }
+
+    'Scritture NVIDIA'
+    $scr = { param($minuti, [array]$righe) @{ Ora = ([datetime]'2026-01-01').AddMinutes($minuti); Righe = @($righe | ForEach-Object { [pscustomobject]@{ Chiave = $_[0]; Nome = $_[1]; Nato = [datetime]'2026-01-01'; GB = $_[2] } }) } }
+    Prova 'il ritmo delle scritture si conta tra due letture e per programma' {
+        $a = & $scr 0 @(@('1', 'NVDisplay.Container', 50), @('2', 'nvcontainer', 1)); $b = & $scr 30 @(@('1', 'NVDisplay.Container', 52), @('2', 'nvcontainer', 1), @('3', 'nvcontainer', 0.5))
+        $r = @(Ritmo-Scritture $a $b); Uguale ($r | Where-Object Nome -eq 'NVDisplay.Container').GBOra 4; Uguale ($r | Where-Object Nome -eq 'nvcontainer').GBOra 1 'chi è appena nato conta da zero:'
+        Uguale @(Ritmo-Scritture $a (& $scr 5 @(, @('1', 'x', 60)))).Count 0 'cinque minuti sono pochi:'
+    }
+    Prova 'distingue il difetto del driver da una registrazione, con qualsiasi versione' {
+        $v = { param($n, $gb) Voce-Scritture @([pscustomobject]@{ Nome = 'nvcontainer'; GBOra = 0.002 }, [pscustomobject]@{ Nome = $n; GBOra = $gb }) '700.12' }
+        $x = & $v 'NVDisplay.Container' 6.2; Uguale $x.Esito 'attenzione'; Vero ($x.Testo -like '*6*2 GB*700.12*') $x.Testo
+        Uguale (& $v 'NVDisplay.Container' 0.07).Esito 'ok' 'decine di MB sono normali:'; Uguale (& $v 'nvcontainer' 8).Esito 'info'
+    }
+    Prova 'le scritture si leggono una volta all''ora e si avvisa una volta sola' {
+        & {
+            $script:ScrittureNv = $null; $script:ScrittureAvvisate = $false; $script:avvisi = 0; $script:letture = 0; $script:gb = 0; function Avvisa($t) { $script:avvisi++ }; function Driver-Nvidia { '700.12' }
+            function Scritture-Nvidia { $script:letture++; @{ Ora = Get-Date; Righe = @([pscustomobject]@{ Chiave = '1'; Nome = 'NVDisplay.Container'; Nato = Get-Date; GB = $script:gb }) } }
+            Controlla-Scritture; Controlla-Scritture; Uguale $script:letture 1; Uguale $script:avvisi 0
+            foreach ($i in 1..3) { $script:ScrittureNv.Ora = (Get-Date).AddMinutes(-61); $script:gb += 7; Controlla-Scritture }; Uguale $script:letture 4; Uguale $script:avvisi 1
+            $script:ScrittureNv = $null; $script:RitmoNv = $null; $script:ScrittureAvvisate = $false
         }
     }
 
