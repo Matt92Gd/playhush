@@ -60,7 +60,16 @@
 
 **Quanti FPS aspettarsi.** Più il PC è occupato, più si sente la differenza. A PC libero gli FPS sono già quelli che la tua scheda video può dare, e PlayHush resta di guardia per conservarli. [Qui ci sono tutte le misure](#-quanto-serve-davvero).
 
-## 🆕 Novità della 6.2
+## 🆕 Novità della 6.3
+
+- **Menu più utile vicino all'orologio:** clic destro sull'icona e vedi il gioco in corso con gli FPS, apri l'ultima partita o Controllo PC, cambi modo.
+- **Pausa di un'ora:** poi PlayHush riprende da solo. Oppure resta in pausa finché non riprendi tu.
+- **Stabilità del PC:** Controllo PC dice se negli ultimi 7 giorni Windows ha annotato blocchi del driver video, schermate blu, errori hardware o spegnimenti improvvisi. Comodo prima e dopo un overclock.
+- **Due avvisi in più:** un programma che svuota di continuo la memoria, e un aggiornamento di Windows che aspetta il riavvio.
+
+<p align="center"><img src="docs/menu.png" alt="Menu vicino all'orologio: gioco in corso con gli FPS, Apri, Ultima partita, Controllo PC, Modo, Pausa, Non è un gioco, Esci"></p>
+
+**Dalla 6.2:**
 
 - **Riconosce prima i giochi:** appena parte qualcosa da una cartella di giochi, controlla ogni secondo invece di ogni 10.
 - **Due scatti in meno:** sistemati quello durante la misura degli FPS e quello dopo la chiusura di Docker.
@@ -130,6 +139,7 @@ Tutte le versioni sono in [NOVITA.md](NOVITA.md).
 - **Schermo:** frequenza bassa, limite di FPS dimenticato in RivaTuner o nel Pannello NVIDIA, G-Sync acceso ma saltato dal gioco, MPO spento.
 - **Dischi USB:** avvisa se il disco dei giochi si è scollegato o ha dato errori negli ultimi 7 giorni, anche quando avvii un gioco che sta lì sopra. Dice anche se è tornato da solo in pochi secondi.
 - **Scritture del driver NVIDIA:** avvisa se il driver scrive GB all'ora sull'SSD invece dei soliti MB, con qualsiasi versione.
+- **Stabilità:** legge dal registro eventi di Windows blocchi del driver video, schermate blu, errori hardware e spegnimenti improvvisi degli ultimi 7 giorni. Lo fa solo quando apri la pagina.
 - **Resto del PC:** RAM senza EXPO o XMP, Resizable BAR spento, scheda in uno slot lento, dischi pieni.
 
 **Controlla la scheda video**

@@ -38,7 +38,16 @@
 
 **How many FPS to expect.** The busier your PC is, the more you feel the difference. On an idle PC the FPS are already what your graphics card can give, and PlayHush stays on guard to keep them. [Here are all the measurements](#-how-much-it-really-helps).
 
-## 🆕 What's new in 6.2
+## 🆕 What's new in 6.3
+
+- **A more useful tray menu:** right-click the icon to see the current game with its FPS, open your last session or the PC check, and change mode.
+- **One-hour pause:** then PlayHush resumes on its own. Or it stays paused until you resume it.
+- **PC stability:** the PC check tells you whether Windows recorded graphics driver crashes, blue screens, hardware errors or sudden shutdowns in the last 7 days. Handy before and after an overclock.
+- **Two more warnings:** a program that keeps emptying the memory, and a Windows update waiting for a restart.
+
+<p align="center"><img src="docs/en/menu.png" alt="Tray menu: current game with its FPS, Open, Last session, PC check, Mode, Pause, Not a game, Quit"></p>
+
+**Since 6.2:**
 
 - **Games recognized sooner:** as soon as something starts from a game folder, it checks every second instead of every 10.
 - **Two hitches fixed:** the one while measuring FPS and the one after closing Docker.
@@ -100,6 +109,7 @@
 - **Display:** low refresh rate, a forgotten FPS limit in RivaTuner or the NVIDIA Control Panel, G-Sync on but bypassed by the game, MPO off.
 - **USB drives:** warns if the drive with your games disconnected or gave errors in the last 7 days, and says if it came back on its own within seconds.
 - **NVIDIA driver writes:** warns if the driver writes GB per hour to your SSD instead of the usual MB, whatever its version.
+- **Stability:** reads graphics driver crashes, blue screens, hardware errors and sudden shutdowns of the last 7 days from the Windows event log. Only when you open the page.
 - **Rest of the PC:** RAM without EXPO or XMP, Resizable BAR off, card in a slow slot, full drives.
 
 **Checks the graphics card**
