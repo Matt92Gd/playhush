@@ -128,7 +128,7 @@ namespace PlayHush
         List<Dictionary<string, object>> cronologia = new List<Dictionary<string, object>>();
         Dictionary<string, object> stato = new Dictionary<string, object>(), config = new Dictionary<string, object>(); List<Regex> protetti = new List<Regex>();
         bool riempio, uscita, avvisatoNascosta, scuro; DateTime registroVisto;
-        WF.NotifyIcon vassoio; WF.ToolStripMenuItem voceStato, vocePausa; string iconaVista;
+        WF.NotifyIcon vassoio; WF.ToolStripMenuItem voceStato, vocePartita, voceControllo, voceModo, vocePausa, voceNonGioco; int avvisiPc; string iconaVista;
         readonly Dictionary<string, System.Drawing.Icon> icone = new Dictionary<string, System.Drawing.Icon>();
 
         readonly bool disegnataInglese = Lingua.Inglese; bool rifaccio; int passo, permessoFps; readonly Action<string, string> suAvviso;
@@ -193,23 +193,54 @@ namespace PlayHush
             int lato = Math.Max(16, WF.SystemInformation.SmallIconSize.Width);
             foreach (var c in new[] { new { n = "pronto", c = Umore.Pronto }, new { n = "gioco", c = Umore.InGioco }, new { n = "fermo", c = Umore.Fermo } })
                 icone[c.n] = new System.Drawing.Icon(new MemoryStream(Icona.Ico(c.c, lato)));
-            var m = new WF.ContextMenuStrip();
-            voceStato = new WF.ToolStripMenuItem(Lingua.T("Avvio in corso")) { Enabled = false }; m.Items.Add(voceStato); m.Items.Add(new WF.ToolStripSeparator());
-            m.Items.Add(Lingua.T("Apri"), null, delegate { Mostra(); });
-            vocePausa = new WF.ToolStripMenuItem(Lingua.T("Pausa"), null, delegate { ponte.Invia("pausa", null, Testo(stato, "fase") != "pausa"); }); m.Items.Add(vocePausa);
-            m.Items.Add(Lingua.T("Esci"), null, delegate { voceStato.Text = Lingua.T("Rimetto tutto a posto…"); ponte.Invia("esci"); });
-            vassoio = new WF.NotifyIcon { Icon = icone["pronto"], Text = "PlayHush", ContextMenuStrip = m, Visible = true };
+            vassoio = new WF.NotifyIcon { Icon = icone["pronto"], Text = "PlayHush", ContextMenuStrip = CreaMenu(), Visible = true };
             vassoio.MouseClick += (s, e) => { if (e.Button == WF.MouseButtons.Left) Mostra(); };
             vassoio.BalloonTipClicked += delegate { Mostra(); };
         }
+        static WF.ToolStripMenuItem VoceMenu(string testo, Action fai) { var x = new WF.ToolStripMenuItem(Lingua.T(testo)) { Padding = new WF.Padding(0, 4, 0, 4) }; if (fai != null) x.Click += delegate { fai(); }; return x; }
+        WF.ContextMenuStrip CreaMenu()
+        {
+            var m = new WF.ContextMenuStrip { ShowImageMargin = false, Font = new System.Drawing.Font("Segoe UI", 9.5f), Padding = new WF.Padding(2, 5, 2, 5) };
+            voceStato = VoceMenu("Avvio in corso", null); voceStato.Enabled = false;
+            vocePartita = VoceMenu("Ultima partita", () => { partitaScelta = null; Mostra(); VaiA("Partite"); if (cronologia.Count > 0) MostraPartita(); Trova<ScrollViewer>("Partite").ScrollToTop(); });
+            voceControllo = VoceMenu("Controllo PC", () => { Mostra(); VaiA("ControlloPC"); });
+            voceModo = VoceMenu("Modo", null); foreach (var x in new[] { "Attiva", "Osserva", "Alterna" }) { string modo = x.ToLowerInvariant(); var voce = VoceMenu(x, () => ponte.Invia("voce", "modo", modo)); voce.Tag = modo; voceModo.DropDownItems.Add(voce); }
+            vocePausa = VoceMenu("Pausa", () => { if (Testo(stato, "fase") == "pausa") ponte.Invia("pausa", null, false); });
+            voceNonGioco = VoceMenu("Non è un gioco", () => ponte.Invia("nonGioco"));
+            m.Items.AddRange(new WF.ToolStripItem[] { voceStato, new WF.ToolStripSeparator(), VoceMenu("Apri", Mostra), vocePartita, voceControllo, new WF.ToolStripSeparator(), voceModo, vocePausa, voceNonGioco, new WF.ToolStripSeparator(), VoceMenu("Esci", () => { voceStato.Text = Lingua.T("Rimetto tutto a posto…"); ponte.Invia("esci"); }) });
+            var tendina = (WF.ToolStripDropDownMenu)voceModo.DropDown; tendina.ShowImageMargin = false; tendina.ShowCheckMargin = true; tendina.Font = m.Font; AspettoMenu.Arrotonda(m); AspettoMenu.Arrotonda(tendina);
+            m.Opening += delegate { AggiornaMenu(); m.Renderer = tendina.Renderer = new AspettoMenu(LeggiScuro()); if (vocePausa.HasDropDownItems) vocePausa.DropDown.Renderer = m.Renderer; };
+            return m;
+        }
+        void AggiornaMenu()
+        {
+            string f = Testo(stato, "fase"), modo = Testo(stato, "modo"); bool regolabile = f != "" && f != "errore", ferma = f == "pausa";
+            voceStato.Text = Lingua.T(Riassunto()).Replace("&", "&&");
+            vocePartita.Visible = cronologia.Count > 0; voceNonGioco.Visible = f == "gioco"; voceModo.Enabled = vocePausa.Enabled = regolabile;
+            voceControllo.Text = Lingua.T(avvisiPc == 0 ? "Controllo PC" : avvisiPc == 1 ? "Controllo PC: un avviso" : "Controllo PC: " + avvisiPc + " avvisi");
+            foreach (WF.ToolStripMenuItem x in voceModo.DropDownItems) x.Checked = (string)x.Tag == modo;
+            // In pausa la voce diventa «Riprendi» e basta; altrimenti chiede per quanto
+            vocePausa.Text = Lingua.T(ferma ? "Riprendi" : "Pausa");
+            if (ferma == vocePausa.HasDropDownItems)
+            {
+                vocePausa.DropDownItems.Clear(); if (ferma) return;
+                vocePausa.DropDownItems.Add(VoceMenu("Per un'ora", () => ponte.Invia("pausa", "60", true))); vocePausa.DropDownItems.Add(VoceMenu("Finché non riprendo", () => ponte.Invia("pausa", null, true)));
+                var t = (WF.ToolStripDropDownMenu)vocePausa.DropDown; t.ShowImageMargin = false; t.Font = voceModo.DropDown.Font; if (!pausaTonda) { pausaTonda = true; AspettoMenu.Arrotonda(t); }
+            }
+        }
+        bool pausaTonda;
         void Avvisa(string testo, string tipo) { if (vassoio != null) vassoio.ShowBalloonTip(8000, "PlayHush", Lingua.T(testo), tipo == "Warning" ? WF.ToolTipIcon.Warning : WF.ToolTipIcon.Info); }
 
         // ---------- Aspetto ----------
 
-        void Tema()
+        bool LeggiScuro()
         {
             object chiaro = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 0);
-            scuro = opz.Demo ? !opz.Chiaro : !(chiaro is int && (int)chiaro == 1);
+            return opz.Demo ? !opz.Chiaro : !(chiaro is int && (int)chiaro == 1);
+        }
+        void Tema()
+        {
+            scuro = LeggiScuro();
             var c = scuro
                 ? new[] { "Fondo", "#101116", "Piano", "#17181E", "Rialzo", "#22232B", "Bordo", "#2B2C33", "Testo", "#F1EBDF", "Tenue", "#A5A199", "Accento", "#E8A36B", "SuAccento", "#2A1608", "Avviso", "#F2857A" }
                 : new[] { "Fondo", "#F8F5EF", "Piano", "#FFFFFF", "Rialzo", "#EDE8DE", "Bordo", "#DFD8CB", "Testo", "#1B1A1F", "Tenue", "#686259", "Accento", "#96501F", "SuAccento", "#FFFFFF", "Avviso", "#B3382C" };
@@ -258,8 +289,8 @@ namespace PlayHush
         {
             switch (Testo(stato, "fase"))
             {
-                case "gioco": return "In gioco: " + Testo(stato, "titolo");
-                case "pausa": return "In pausa";
+                case "gioco": string fps = Numero(Testo(stato, "fps"), 0); return "In gioco: " + Testo(stato, "titolo") + (fps == "" ? "" : ", " + fps + " FPS");
+                case "pausa": string fino = Testo(stato, "pausaFino"); return fino == "" ? "In pausa" : "In pausa fino alle " + fino;
                 case "attesa": return "Gioco chiuso, tra poco rimetto tutto a posto";
                 case "errore": return "Impostazioni da correggere";
                 case "pronto": return "Pronto";
@@ -271,7 +302,7 @@ namespace PlayHush
             if (vassoio == null) return;
             string f = Testo(stato, "fase"), i = f == "gioco" ? "gioco" : f == "pausa" || f == "errore" ? "fermo" : "pronto", t = Lingua.T(Riassunto());
             if (i != iconaVista) { iconaVista = i; vassoio.Icon = icone[i]; }
-            voceStato.Text = t; vocePausa.Checked = f == "pausa"; t = "PlayHush - " + t; vassoio.Text = t.Length > 63 ? t.Substring(0, 63) : t;
+            AggiornaMenu(); t = "PlayHush - " + t; vassoio.Text = t.Length > 63 ? t.Substring(0, 63) : t;
         }
 
         void Panoramica(bool nuovo)
@@ -404,7 +435,7 @@ namespace PlayHush
             object o = js.DeserializeObject(controlliVisti); var r = new List<RigaEsito>();
             var elenco = o is object[] ? (object[])o : new[] { o };
             foreach (var x in elenco.OfType<Dictionary<string, object>>().Where(x => Testo(x, "Obiettivo") == "")) r.Add(new RigaEsito { Nome = Testo(x, "Nome"), Testo = Testo(x, "Testo"), Esito = Testo(x, "Esito"), Apri = Testo(x, "Apri") });
-            r = r.OrderBy(x => x.Esito == "attenzione" ? 0 : x.Esito == "info" ? 1 : 2).ToList(); int n = r.Count(x => x.Esito == "attenzione");
+            r = r.OrderBy(x => x.Esito == "attenzione" ? 0 : x.Esito == "info" ? 1 : 2).ToList(); int n = r.Count(x => x.Esito == "attenzione"); avvisiPc = n;
             Trova<ItemsControl>("ElencoControlli").ItemsSource = r; v["puoControllare"] = true; v["testoControlla"] = "Ricontrolla"; v["esitoControlli"] = n == 0 ? "Tutto a posto" : n == 1 ? "Una cosa da sistemare" : n + " cose da sistemare";
             string scelto = Testo(config, "cfg.obiettivo"); var nv = elenco.OfType<Dictionary<string, object>>().Where(x => Testo(x, "Obiettivo") != "" && Testo(x, "Obiettivo") == scelto).Select(x => new RigaEsito { Nome = Testo(x, "Nome"), Testo = Testo(x, "Testo"), Esito = Testo(x, "Esito") }).ToList();
             Trova<ItemsControl>("ElencoNvidia").ItemsSource = nv; v["vediNvidia"] = Vedi(nv.Count > 0);
@@ -667,6 +698,18 @@ namespace PlayHush
             b.Render(d); var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(b));
             using (var f = File.Create(Path.Combine(opz.Foto, nome + (opz.Chiaro ? "-chiaro" : "") + ".png"))) png.Save(f);
         }
+        void FotoMenu()
+        {
+            using (var m = CreaMenu())
+            {
+                AggiornaMenu(); var aspetto = new AspettoMenu(LeggiScuro()); int i = 0;
+                foreach (var x in new WF.ToolStripDropDown[] { m, voceModo.DropDown, vocePausa.DropDown })
+                {
+                    x.Renderer = aspetto; x.CreateControl(); x.PerformLayout(); x.Size = x.GetPreferredSize(System.Drawing.Size.Empty);
+                    using (var b = new System.Drawing.Bitmap(x.Width, x.Height)) { x.DrawToBitmap(b, new System.Drawing.Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(opz.Foto, "menu" + (i++ == 0 ? "" : i.ToString()) + (opz.Chiaro ? "-chiaro" : "") + ".png")); }
+                }
+            }
+        }
         void Fotografa()
         {
             Directory.CreateDirectory(opz.Foto);
@@ -680,6 +723,7 @@ namespace PlayHush
                 if (p == "ControlloPC") { Trova<ScrollViewer>(p).ScrollToEnd(); w.UpdateLayout(); w.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle); Scatta("consigli"); ApriConferma("applica"); Trova<ScrollViewer>(p).ScrollToEnd(); w.UpdateLayout(); w.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle); Scatta("conferma"); }
             }
             for (int i = 1; i <= 3; i++) { MostraGuida(i); w.UpdateLayout(); w.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle); Scatta("guida" + i); }
+            FotoMenu();
             // Per le prove: i testi che in inglese sono rimasti com'erano
             if (Lingua.Inglese) File.WriteAllLines(Path.Combine(opz.Foto, "mancanti.txt"), Lingua.Mancanti.Keys);
             uscita = true; Application.Current.Shutdown();

@@ -7,7 +7,7 @@ $FilePartite = "$Dati\partite.csv"
 $FileStato   = "$Dati\in-gioco.flag"      # esiste = si sta giocando
 $FileMemorie = "$Dati\memoria-giochi.json"
 $FileNvidia  = "$Dati\nvidia-prima.json"     # valori NVIDIA da rimettere con «Torna a prima»
-$script:gioco = $null; $script:sopra = 0; $script:chiusoAlle = $null; $script:Pausa = $false; $script:Esci = $false; $script:Guasto = ''; $script:attento = $script:contato = [datetime]::MinValue
+$script:gioco = $null; $script:sopra = 0; $script:chiusoAlle = $null; $script:Pausa = $false; $script:pausaFino = $null; $script:Esci = $false; $script:Guasto = ''; $script:attento = $script:contato = [datetime]::MinValue
 
 # ---------- Dati per la finestra ----------
 
@@ -18,7 +18,7 @@ function Pubblica {
         fase = $(if ($script:Guasto) { 'errore' } elseif ($g) { 'gioco' } elseif ($script:Pausa) { 'pausa' } elseif ($script:chiusoAlle) { 'attesa' } else { 'pronto' })
         titolo = $(if ($g) { $g.Titolo }); nome = $(if ($g) { $g.Nome }); inizio = $(if ($g) { $g.Inizio.ToString('s') }); modoPartita = $(if ($g) { $g.Modo })
         fps = $(if ($g -and $g.Ultima) { $g.Ultima.Fps }); low1 = $(if ($g -and $g.Ultima) { $g.Ultima.Low1 })
-        fatto = $script:Fatto
+        fatto = $script:Fatto; pausaFino = $(if ($script:Pausa -and $script:pausaFino) { $script:pausaFino.ToString('HH:mm') })
     } | ConvertTo-Json -Depth 5 -Compress
 }
 function Pubblica-Config {
@@ -63,7 +63,12 @@ function Termina {
     Finisci-Partita $finito; Pubblica-Partite
 }
 
+function Metti-Pausa([bool]$si, [int]$minuti = 0) {
+    $script:Pausa = $si; $script:pausaFino = if ($si -and $minuti -gt 0) { (Get-Date).AddMinutes($minuti) }
+    Scrivi $(if (-not $si) { 'Pausa finita' } elseif ($script:pausaFino) { "Messa in pausa fino alle $($script:pausaFino.ToString('HH:mm'))" } else { 'Messa in pausa' })
+}
 function Un-Giro {
+    if ($script:pausaFino -and (Get-Date) -ge $script:pausaFino) { Metti-Pausa $false }
     $g = $script:gioco
     if ($g) {
         # Solo ID e nome, presi dall'elenco di Windows: il gioco non viene aperto
@@ -129,7 +134,7 @@ function Esegui-Ordine($o) {
             $Ponte.Controlli = ConvertTo-Json (@(Controlli-PC) + [pscustomobject]@{ Nome = ''; Esito = $esito; Testo = "$testo"; Apri = ''; Obiettivo = 'esito' }) -Depth 3 -Compress
         }
         'pausa'     {
-            $script:Pausa = [bool]$o.Valore; Scrivi $(if ($script:Pausa) { 'Messa in pausa' } else { 'Pausa finita' })
+            Metti-Pausa ([bool]$o.Valore) ([int]$o.Voce)
             if ($script:Pausa) { if ($script:gioco) { Termina }; $script:chiusoAlle = $null; if (Test-Path -LiteralPath $FileStato) { $null = Ripristina } }
         }
         'nonGioco'  {

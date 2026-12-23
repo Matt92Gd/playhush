@@ -104,8 +104,10 @@ try {
             [void]$L::T((Testo-Disco ([pscustomobject]@{ Nome = 'X'; Lettera = 'X'; Scollegamenti = 1; Errori = 3; Ultimo = Get-Date })))
             foreach ($x in 1, 4) { [void]$L::T((Testo-Disco ([pscustomobject]@{ Nome = 'X'; Lettera = 'X'; Scollegamenti = 1; Errori = 0; Ultimo = Get-Date; Rientro = $x }))) }
             foreach ($x in @{ N = 'NVDisplay.Container'; G = 6.2 }, @{ N = 'nvcontainer'; G = 3 }, @{ N = 'nvcontainer'; G = 0.01 }) { [void]$L::T((Voce-Scritture @([pscustomobject]@{ Nome = $x.N; GBOra = $x.G }) '621.47').Testo) }
+            foreach ($x in 'video', 'blu', 'hardware', 'corretto', 'spento') { $s = Voci-Stabilita @([pscustomobject]@{ Tipo = $x; Ora = Get-Date }); [void]$L::T($s.Nome); [void]$L::T($s.Testo) }; foreach ($s in @(Voci-Stabilita @())) { [void]$L::T($s.Nome); [void]$L::T($s.Testo) }
+            foreach ($x in 'È acceso ISLC: svuota la memoria in cui Windows tiene pronti i file, che così vanno riletti dal disco. Se la RAM ti basta, prova a giocare senza.', 'In pausa fino alle 21:07', 'Messa in pausa fino alle 21:07', 'In gioco: X, 98 FPS', 'Controllo PC: un avviso', 'Controllo PC: 2 avvisi') { [void]$L::T($x) }
             Uguale $L::T('X: 30 minuti, 37,1 FPS veri, 73,5 con quelli generati. Cosa frenava: forse il processore. Controller scollegato alle 21:07. Tra 60 secondi riapro i programmi chiusi') "X: 30 minutes, 37.1 real FPS, 73.5 including generated ones. What held it back: maybe the processor. Controller disconnected at 21:07. I'll reopen the closed programs in 60 seconds"
-            $resto = @($L::Mancanti.Keys | Where-Object { $_ -cnotmatch '^(X|X \(X|nvcontainer|NVDisplay\.Container|a 1 GB|a 1|7+|intervalloSecondi|bilanciamento\.coreConcessi)$' }); Uguale ($resto -join ' | ') '' 'senza traduzione:'
+            $resto = @($L::Mancanti.Keys | Where-Object { $_ -cnotmatch '^(X|ISLC|X \(X|nvcontainer|NVDisplay\.Container|a 1 GB|a 1|7+|intervalloSecondi|bilanciamento\.coreConcessi)$' }); Uguale ($resto -join ' | ') '' 'senza traduzione:'
         } finally { $L::Scegli('it') }
         Uguale $L::T('Scheda video') 'Scheda video' 'in italiano resta uguale:'
     }
@@ -368,6 +370,26 @@ try {
         } finally { $env:USERPROFILE = $casa }
     }
     Prova 'il controllo del PC legge e non dà errori' { $r = @(Controlli-PC); Vero ($r.Count -ge 4) "solo $($r.Count) voci"; Uguale @($r | Where-Object { $_.Esito -notin 'ok', 'attenzione', 'info' -or -not $_.Testo }).Count 0 }
+
+    Prova 'stabilità: conta i problemi già annotati da Windows' {
+        $ora = Get-Date '2026-01-09 21:07:10'; $x = { param($t, $m = 0) [pscustomobject]@{ Tipo = $t; Ora = $ora.AddMinutes(-$m) } }
+        $r = @(Voci-Stabilita @()); Uguale $r.Count 1; Uguale $r[0].Esito 'ok'
+        $r = @(Voci-Stabilita @((& $x 'video'), (& $x 'video'), (& $x 'video' 60))); Uguale $r.Count 1; Uguale $r[0].Esito 'attenzione'; Vero ($r[0].Testo -like "Negli ultimi 7 giorni: 2 volte, l'ultima il 09/01 alle 21:07.*") $r[0].Testo
+        Uguale (Voci-Stabilita @(& $x 'spento')).Esito 'info' 'uno solo:'; Uguale (Voci-Stabilita @((& $x 'spento'), (& $x 'spento' 9))).Esito 'attenzione'; Uguale (Voci-Stabilita @(& $x 'corretto')).Esito 'info'; Uguale (Voci-Stabilita @(& $x 'blu')).Esito 'attenzione'
+        Uguale (@(Pulitori-Accesi @('explorer', 'Intelligent standby list cleaner ISLC', 'memreduct')) | Sort-Object) @('ISLC', 'Mem Reduct'); Uguale @(Pulitori-Accesi @('explorer', 'steam')).Count 0
+    }
+    Prova 'stabilità: la lettura vera funziona ed è breve' { $t = Measure-Command { $script:letti = @(Eventi-Stabilita (Get-Date).AddDays(-7)) }; Vero ($t.TotalSeconds -lt 3) "$($t.TotalSeconds) secondi"; Uguale @($script:letti | Where-Object { $_.Tipo -notin 'video', 'hardware', 'corretto', 'blu', 'spento' -or $_.Ora -isnot [datetime] }).Count 0; $null = Riavvio-InSospeso }
+    Prova 'la pausa a tempo finisce da sola, quella normale no' {
+        & {
+            $albero = [Management.Automation.Language.Parser]::ParseFile("$qui\ciclo.ps1", [ref]$null, [ref]$null)
+            foreach ($f in $albero.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -in 'Metti-Pausa', 'Un-Giro' }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
+            function Scrivi($t) { $script:detto = $t }; function Pubblica { }; function Controlla-Scritture { }; function Sta-Partendo { }; function Uso-3D { @{} }; function Cerca-Gioco($u) { }
+            $FileStato = "$tmp\nessuno.flag"; $script:gioco = $null; $script:sopra = 0; $script:chiusoAlle = $null; $script:contato = Get-Date
+            Metti-Pausa $true 60; Un-Giro; Uguale $script:Pausa $true; Vero ($script:detto -like 'Messa in pausa fino alle *') $script:detto
+            $script:pausaFino = (Get-Date).AddSeconds(-1); Un-Giro; Uguale $script:Pausa $false; Uguale $script:detto 'Pausa finita'
+            Metti-Pausa $true; Uguale $script:pausaFino $null; Un-Giro; Uguale $script:Pausa $true; Metti-Pausa $false
+        }
+    }
 
     'Dischi USB'
     Prova 'conta scollegamenti ed errori solo del disco giusto' {

@@ -1,5 +1,15 @@
 # Novità
 
+## 6.3.0
+
+**Un menu più utile vicino all'orologio, e un controllo della stabilità.** *(English below)*
+- **Menu nuovo:** mentre giochi mostra il gioco e gli FPS. Da lì apri l'ultima partita e Controllo PC, cambi modo e, se serve, dici «Non è un gioco». Ha gli stessi colori della finestra.
+- **Pausa di un'ora:** riprende da sola. Resta anche la pausa che finisce quando lo decidi tu.
+- **Stabilità del PC, in Controllo PC:** dice se negli ultimi 7 giorni Windows ha annotato blocchi del driver video, schermate blu, errori hardware o spegnimenti improvvisi. Utile prima e dopo un overclock. Si legge solo in quella pagina.
+- **Due avvisi in più:** un programma che svuota di continuo la memoria, e un aggiornamento di Windows che aspetta il riavvio.
+
+**In English.** A more useful tray menu: it shows the game and FPS, opens your last session and the PC check, changes mode, and can pause PlayHush for one hour. The PC check page now tells you whether Windows recorded graphics driver crashes, blue screens, hardware errors or sudden shutdowns in the last 7 days, and warns about memory cleaners and pending Windows restarts.
+
 ## 6.2.0
 
 **Due controlli in più sui dischi, in Controllo PC.** *(English below)*

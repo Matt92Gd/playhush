@@ -1,7 +1,7 @@
 ﻿# PlayHush: funzioni. Questo file non fa niente da solo: lo caricano il programma (con ciclo.ps1) e prove.ps1.
 # Regola fissa: il processo del gioco non viene MAI aperto né modificato. ID, nome, percorso e tempi si leggono da Windows (WMI).
 
-$Versione = '6.2.0'
+$Versione = '6.3.0'
 
 # ---------- Configurazione ----------
 

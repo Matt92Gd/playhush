@@ -239,6 +239,39 @@ function Cambia-Nvidia($scelta, $attesa) {
     if ($scelta -eq 'indietro') { "Fatto: $n come prima. Vale dal prossimo avvio dei giochi." } else { "Fatto: $n cambiate e ricontrollate. Vale dal prossimo avvio dei giochi.".Replace('una voce cambiate e ricontrollate', 'una voce cambiata e ricontrollata') }
 }
 
+# ---------- Stabilità: si legge quello che Windows ha già annotato, solo aprendo Controllo PC ----------
+
+function Eventi-Stabilita($dal) {
+    $da = $dal.ToUniversalTime().ToString('s', [Globalization.CultureInfo]::InvariantCulture) + 'Z'
+    # Una lettura sola per tutto. I nomi stanno nel filtro: così va bene anche se un driver non è installato
+    $x = "*[System[TimeCreated[@SystemTime>='$da'] and ((Provider[@Name='nvlddmkm'] and EventID=153) or (Provider[@Name='Display'] and EventID=4101) or (Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (Level=1 or Level=2 or Level=3)) or (Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41))]]"
+    try { $righe = @(Get-WinEvent -LogName System -FilterXPath $x -ErrorAction Stop) } catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw }; return }
+    foreach ($r in $righe) {
+        $tipo = switch ($r.ProviderName) { 'Microsoft-Windows-WHEA-Logger' { if ($r.Level -eq 3) { 'corretto' } else { 'hardware' } } 'Microsoft-Windows-Kernel-Power' { if ([int64]$r.Properties[0].Value) { 'blu' } else { 'spento' } } default { 'video' } }
+        [pscustomobject]@{ Tipo = $tipo; Ora = $r.TimeCreated }
+    }
+}
+function Voci-Stabilita($eventi) {
+    $casi = @(
+        @{ T = 'video'; N = 'Blocchi del driver video'; Testo = 'Se la scheda video è spinta oltre i valori di fabbrica, abbassa le frequenze.' }
+        @{ T = 'blu'; N = 'Schermate blu'; Testo = 'Se hai cambiato frequenze, tensioni o memoria, torna ai valori di prima.' }
+        @{ T = 'hardware'; N = 'Errori hardware'; Testo = 'Windows ha segnalato un problema di processore, memoria o PCIe.' }
+        @{ T = 'corretto'; N = 'Errori hardware corretti'; Testo = 'Il PC li ha corretti da solo: contano solo se aumentano.' }
+        @{ T = 'spento'; N = 'Spegnimenti improvvisi'; Testo = 'Può essere la corrente, il tasto tenuto premuto o un blocco.' }
+    )
+    $male = foreach ($c in $casi) {
+        # Lo stesso problema può essere annotato più volte nello stesso minuto
+        $q = @($eventi | Where-Object { $_.Tipo -eq $c.T } | Group-Object { $_.Ora.ToString('yyyyMMddHHmm') }); if (-not $q) { continue }
+        $ultima = ($q.Group.Ora | Measure-Object -Maximum).Maximum
+        [pscustomobject]@{ Nome = $c.N; Esito = $(if ($c.T -eq 'corretto' -or ($c.T -eq 'spento' -and $q.Count -eq 1)) { 'info' } else { 'attenzione' }); Testo = "Negli ultimi 7 giorni: $(if ($q.Count -eq 1) { 'una volta' } else { "$($q.Count) volte" }), l'ultima il $($ultima.ToString("dd'/'MM' alle 'HH':'mm")). $($c.Testo)" }
+    }
+    if ($male) { $male } else { [pscustomobject]@{ Nome = 'Stabilità del PC'; Esito = 'ok'; Testo = 'Nessun blocco, schermata blu o errore hardware negli ultimi 7 giorni.' } }
+}
+# Programmi che svuotano di continuo la memoria in cui Windows tiene pronti i file
+$PulitoriRam = @{ 'Intelligent standby list cleaner*' = 'ISLC'; 'memreduct*' = 'Mem Reduct'; 'WiseMemoryOptimi*' = 'Wise Memory Optimizer'; 'CleanMem*' = 'CleanMem' }
+function Pulitori-Accesi($nomi) { foreach ($k in $PulitoriRam.Keys) { if (@($nomi) -like $k) { $PulitoriRam[$k] } } }
+function Riavvio-InSospeso { (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') }
+
 # ---------- Controllo del PC: sola lettura ----------
 
 function Schermo-Principale { Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.CurrentRefreshRate -gt 1 -and $_.MaxRefreshRate -gt 1 } | Sort-Object CurrentHorizontalResolution -Descending | Select-Object -First 1 }
@@ -286,6 +319,10 @@ function Controlli-PC {
         $male = @(Problemi-Dischi $usb | Where-Object { $_.Scollegamenti -or $_.Errori })
         if ($male) { & $e 'Dischi USB con giochi' 'attenzione' (($male | ForEach-Object { Testo-Disco $_ }) -join "`n") } else { & $e 'Dischi USB con giochi' 'ok' "$(($usb | ForEach-Object { "$($_.Lettera):" }) -join ', ') nessuno scollegamento e nessun errore negli ultimi 7 giorni." }
     }
+    try { foreach ($x in Voci-Stabilita @(Eventi-Stabilita (Get-Date).AddDays(-7))) { & $e $x.Nome $x.Esito $x.Testo } } catch { & $e 'Stabilità del PC' 'info' 'Il registro eventi di Windows non si è potuto leggere.' }
+    $p = @(Pulitori-Accesi (Get-Process).ProcessName | Sort-Object)
+    if ($p) { & $e 'Pulizia della memoria' 'info' "È acceso $($p -join ', '): svuota la memoria in cui Windows tiene pronti i file, che così vanno riletti dal disco. Se la RAM ti basta, prova a giocare senza." }
+    if (Riavvio-InSospeso) { & $e 'Aggiornamenti di Windows' 'info' 'Un aggiornamento aspetta il riavvio: meglio farlo prima di giocare.' 'ms-settings:windowsupdate' }
     $permesso = if ('PlayHush.Permessi' -as [type]) { [PlayHush.Permessi]::StatoFps() } else { 0 }
     if (-not $script:PresentMon) { & $e 'Misura degli FPS' 'info' 'PresentMon non trovato: il rapporto non avrà gli FPS.' }
     elseif ($permesso -eq 2) { & $e 'Misura degli FPS' 'info' 'Manca il permesso di Windows per leggere i fotogrammi. Si dà una volta sola e vale dopo un riavvio.' 'ordine:permessoFps' }

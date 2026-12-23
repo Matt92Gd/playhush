@@ -231,6 +231,16 @@ Non riesco ad aprire {0} => Can't open {0}
 Il file non c'è ancora: si crea con la prima partita. => The file isn't there yet: it's created with the first session.
 Avvio automatico non cambiato: {0} => Automatic start not changed: {0}
 
+# Menu vicino all'orologio
+Ultima partita => Last session
+Per un'ora => For one hour
+Finché non riprendo => Until I resume
+Controllo PC: un avviso => PC check: one warning
+Controllo PC: {0} avvisi => PC check: {0} warnings
+In gioco: {0}, {1} FPS => Playing: {0}, {1} FPS
+In pausa fino alle {0} => Paused until {0}
+Messa in pausa fino alle {0} => Paused until {0}
+
 # Installazione e chiusure
 Tolgo PlayHush da questo PC? => Remove PlayHush from this PC?
 Le impostazioni NVIDIA applicate da qui restano come sono. Se vuoi quelle di prima, rispondi No e premi «Torna a prima» in Controllo PC. => The NVIDIA settings applied from here stay as they are. If you want the previous ones, answer No and press “Undo changes” in PC check.
@@ -553,6 +563,26 @@ PresentMon non trovato: il rapporto non avrà gli FPS. => PresentMon not found: 
 Manca il permesso di Windows per leggere i fotogrammi. Si dà una volta sola e vale dopo un riavvio. => The Windows permission to read frames is missing. You give it once and it works after a restart.
 Permesso dato: riavvia il PC per usarlo. => Permission given: restart the PC to use it.
 Pronta: a ogni partita vedrai FPS e scatti. => Ready: you'll see FPS and stutters for every session.
+
+# Stabilità
+Stabilità del PC => PC stability
+Nessun blocco, schermata blu o errore hardware negli ultimi 7 giorni. => No freezes, blue screens or hardware errors in the last 7 days.
+Il registro eventi di Windows non si è potuto leggere. => The Windows event log couldn't be read.
+Blocchi del driver video => Graphics driver crashes
+Schermate blu => Blue screens
+Errori hardware => Hardware errors
+Errori hardware corretti => Corrected hardware errors
+Spegnimenti improvvisi => Sudden shutdowns
+Negli ultimi 7 giorni: {0}, l'ultima il {1} alle {2}. {3} => In the last 7 days: {0}, most recently on {1} at {2}. {3}
+Se la scheda video è spinta oltre i valori di fabbrica, abbassa le frequenze. => If the graphics card is overclocked, lower its clocks.
+Se hai cambiato frequenze, tensioni o memoria, torna ai valori di prima. => If you changed clocks, voltages or memory settings, go back to the previous values.
+Windows ha segnalato un problema di processore, memoria o PCIe. => Windows reported a processor, memory or PCIe problem.
+Il PC li ha corretti da solo: contano solo se aumentano. => The PC corrected them on its own: they only matter if they increase.
+Può essere la corrente, il tasto tenuto premuto o un blocco. => It can be a power cut, the power button held down or a freeze.
+Pulizia della memoria => Memory cleaning
+È acceso {0}: svuota la memoria in cui Windows tiene pronti i file, che così vanno riletti dal disco. Se la RAM ti basta, prova a giocare senza. => {0} is running: it empties the memory where Windows keeps files ready, so they have to be read from the drive again. If you have enough RAM, try playing without it.
+Aggiornamenti di Windows => Windows updates
+Un aggiornamento aspetta il riavvio: meglio farlo prima di giocare. => An update is waiting for a restart: better do it before you play.
 
 # Dati di esempio
 Gioco di esempio => Example game
