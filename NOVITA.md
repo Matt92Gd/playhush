@@ -5,8 +5,10 @@
 **Due controlli in più sui dischi, in Controllo PC.** *(English below)*
 - **Scritture del driver NVIDIA:** alcuni driver scrivono di continuo su un file di log e consumano l'SSD. PlayHush guarda quanto scrivono, non la versione, quindi vale anche per i driver futuri. Legge una volta all'ora, mai mentre giochi, e avvisa solo se si passa da pochi MB a diversi GB all'ora.
 - **Dischi USB che si scollegano:** se il disco è tornato da solo in pochi secondi lo dice, e consiglia di cambiare prima il cavo e poi la porta.
+- **Niente più scatto ogni 5 minuti:** quando PlayHush misurava gli FPS, il gioco si bloccava per 40-50 millesimi di secondo. Ora la misura parte senza farsi notare.
+- **Steam resta al suo posto:** PlayHush chiudeva la finestra di Steam, che si riapriva da sola dopo un secondo e poteva finire davanti al gioco. Ora non la tocca.
 
-**In English.** Two more drive checks in the PC check page. PlayHush now notices when the NVIDIA driver keeps writing gigabytes to your SSD: it looks at how much is written, not at the driver version, so it works with future drivers too. It reads once an hour, never while you play. For USB drives that disconnect, it now says when the drive came back on its own within seconds, and suggests changing the cable first, then the port.
+**In English.** Two more drive checks in the PC check page. PlayHush now notices when the NVIDIA driver keeps writing gigabytes to your SSD: it looks at how much is written, not at the driver version, so it works with future drivers too. It reads once an hour, never while you play. For USB drives that disconnect, it now says when the drive came back on its own within seconds, and suggests changing the cable first, then the port. Two fixes: measuring FPS no longer freezes the game for 40-50 ms every five minutes, and Steam's window is left alone (it used to reopen by itself, sometimes in front of the game).
 
 ## 6.1.0
 

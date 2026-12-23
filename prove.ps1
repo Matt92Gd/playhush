@@ -349,7 +349,7 @@ try {
     Prova 'gli altri programmi: solo con finestra, mai gioco, protetti e strumenti' {
         & {
             $io = [Diagnostics.Process]::GetCurrentProcess().SessionId; $foto = @{}
-            foreach ($r in @(1, 0, 'mioavvio', 'C:\A\a.exe'), @(2, 1, 'gioco', 'C:\G\g.exe'), @(3, 0, 'nuovo', 'C:\N\n.exe'), @(4, 0, 'spotify', 'C:\S\s.exe'), @(5, 0, 'wemod', 'C:\W\w.exe'), @(6, 0, 'aiuto', 'C:\G\aiuto.exe'), @(7, 0, 'setup-x', 'C:\X\x.exe'), @(8, 0, 'lasciami', 'C:\L\l.exe')) { $foto[$r[0]] = [pscustomobject]@{ Id = $r[0]; Padre = $r[1]; Sessione = $io; Nome = $r[2]; Percorso = $r[3]; Secondi = 0 } }
+            foreach ($r in @(1, 0, 'mioavvio', 'C:\A\a.exe'), @(2, 1, 'gioco', 'C:\G\g.exe'), @(3, 0, 'nuovo', 'C:\N\n.exe'), @(4, 0, 'spotify', 'C:\S\s.exe'), @(5, 0, 'wemod', 'C:\W\w.exe'), @(6, 0, 'aiuto', 'C:\G\aiuto.exe'), @(7, 0, 'setup-x', 'C:\X\x.exe'), @(8, 0, 'lasciami', 'C:\L\l.exe'), @(9, 0, 'steamwebhelper', 'C:\St\w.exe')) { $foto[$r[0]] = [pscustomobject]@{ Id = $r[0]; Padre = $r[1]; Sessione = $io; Nome = $r[2]; Percorso = $r[3]; Secondi = 0 } }
             $Cfg.bilanciamento.proteggi = @('lasciami')
             function Con-Finestra($id) { $true }
             Uguale (@(Altri-Programmi ([pscustomobject]@{ Id = 2 }) $foto) -join ',') 'nuovo'; $Cfg.bilanciamento.proteggi = @()
@@ -480,6 +480,23 @@ try {
                 $script:UltimaChiusura = (Get-Date).AddSeconds(-60); & $campione; Misura-Fotogrammi $g; Uguale $g.Ms.Count 200 'da tenere'
             }
         } finally { $script:PresentMon = $pmPrima; $script:UltimaChiusura = [datetime]::MinValue }
+    }
+    Prova 'il carico della scheda viene da Windows, senza bloccare il gioco' {
+        Uguale (Carico-Scheda @()) ''; Uguale (Carico-Scheda @(54, 58)) 56; Uguale (Carico-Scheda @(93.5, 94)) 100; $v = Carico-Scheda @(89.2); Vero ($v -gt 92 -and $v -lt 95) $v
+        Vero ([IO.File]::ReadAllText("$qui\motore.ps1") -match '--no_console_stats --no_track_gpu') 'PresentMon misura di nuovo la scheda: ogni avvio fa uno scatto'
+        $pmPrima = $script:PresentMon; $script:PresentMon = 'finto'
+        try {
+            & {
+                function Pubblica { }; function Controlla-Presentazione { }; function Uso-3D { @{ -5 = $script:finto3D } }
+                foreach ($caso in @(94, 'scheda video'), @(60, 'processore'), @($null, '')) {
+                    $g = Nuova-Partita ([pscustomobject]@{ Id = -5; Nome = 'x'; Percorso = '' }); $g.Limiti = @(); $g.PmFile = "$tmp\carico.csv"; $script:finto3D = $caso[0]
+                    $g.Pm = [pscustomobject]@{ HasExited = $false; ExitCode = 0 }; Misura-Fotogrammi $g; Misura-Fotogrammi $g; Uguale $g.Carico.Count $(if ($caso[0]) { 2 } else { 0 }) 'letture'
+                    $cpu = if ($caso[1] -eq 'processore') { 9 } else { 1 }
+                    Set-Content $g.PmFile (@('SwapChainAddress,MsBetweenPresents,MsCPUBusy') + @(1..100 | ForEach-Object { "0x1,9,$cpu"; "0x1,12,$cpu" })); $g.Pm.HasExited = $true; Misura-Fotogrammi $g
+                    Uguale $g.Ms.Count 200 'fotogrammi'; Uguale $g.Campioni.Count $(if ($caso[0]) { 1 } else { 0 }) 'campioni'; if ($caso[0]) { Uguale $g.Campioni[0].Freno $caso[1] }
+                }
+            }
+        } finally { $script:PresentMon = $pmPrima }
     }
     Prova 'nel rapporto entrano solo i controller scollegati' {
         & {

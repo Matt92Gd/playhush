@@ -631,6 +631,7 @@ function Frena-Sfondo($g) {
 $Browser = 'brave', 'chrome', 'msedge', 'vivaldi', 'opera', 'chromium'
 # Con «chiudiAltri» questi restano comunque: chiamate, copie di sicurezza, strumenti che servono al gioco, installazioni in corso
 $MaiDaSoli = 'teams', 'ms-teams', 'zoom', 'skype', 'mumble', 'googledrivefs', 'onedrive', 'dropbox', 'wemod', 'curseforge*', 'vortex', 'modorganizer', 'cheatengine*', 'simhub*', 'opentrack', 'trackir*', 'hwinfo*', 'wallpaper*', 'handbrake*', 'ffmpeg*',
+    '*webhelper*', 'socialclubhelper',   # finestre dei launcher: Steam riapre la sua dopo un secondo, e la porta davanti al gioco
     'radeonsoftware', 'nvidia app', '*setup*', '*install*', '*updat*', 'unins*', 'msiexec'
 $script:InAttesa = @()
 $script:UltimaChiusura = [datetime]::MinValue
@@ -830,10 +831,10 @@ function Leggi-Fotogrammi($csv) {
     $m = $modi.GetEnumerator() | Where-Object { $_.Key -like "$sup|*" } | Sort-Object Value -Descending | Select-Object -First 1
     if ($m) { $script:Presentazione = $m.Key.Split('|')[1] }
     $s = $somme[$sup]
-    if ($s[1] -gt 0) {
+    if ($s[1] -gt 0 -or $s[2] -gt 0) {
         # Fotogrammi veri: quelli in cui il gioco ha calcolato una scena nuova. Valgono solo se coprono quasi tutto il tempo misurato.
         $veri = if ($s[4] -ge 50 -and $s[3] / $s[0] -gt 0.8 -and $s[3] / $s[0] -lt 1.2) { [math]::Round(1000 * $s[4] / $s[3], 1) } else { 0 }
-        $script:Campione = [pscustomobject]@{ Ms = $s[0]; Video = [math]::Min(100, 100 * $s[1] / $s[0]); Processore = [math]::Min(100, 100 * $s[2] / $s[0]); Veri = $veri }
+        $script:Campione = [pscustomobject]@{ Ms = $s[0]; Video = $(if ($s[1] -gt 0) { [math]::Min(100, 100 * $s[1] / $s[0]) }); Processore = [math]::Min(100, 100 * $s[2] / $s[0]); Veri = $veri }
     }
     return $gruppi[$sup].ToArray()
 }
@@ -869,26 +870,35 @@ function Trova-Freno($campione, $conta, $limiti) {
     return 'misto'
 }
 
+# Quanto lavora la scheda per il gioco, dai contatori di Windows. Fino a 84 dicono lo stesso di PresentMon, poi restano indietro:
+# a scheda piena segnano 93-94. Misurato in BeamNG con carichi dal 53 al 100%.
+function Carico-Scheda($letture) {
+    if (-not @($letture).Count) { return $null }
+    $m = ($letture | Measure-Object -Average).Average; if ($m -gt 84) { $m = 84 + ($m - 84) * 1.7 }
+    [math]::Min(100, $m)
+}
+
 # Un campione ogni tanto: registrare sempre peserebbe decine di MB all'ora. Il file grezzo si cancella appena letto.
 function Misura-Fotogrammi($g) {
     if (-not $script:PresentMon) { return }
     if ($g.Pm) {
-        if (-not $g.Pm.HasExited) { return }
+        if (-not $g.Pm.HasExited) { $u = (Uso-3D)[$g.Id]; if ($u) { $g.Carico.Add($u) }; return }
         $csv = $g.PmFile
         try {
             # Un programma che si chiude fa scattare il gioco per colpa nostra: quel campione non racconta la partita
             if ($script:UltimaChiusura -gt $g.PmInizio) { Scrivi '  Misura scartata: si stavano chiudendo dei programmi'; $g.PmProssimo = Get-Date }
-            elseif (Test-Path -LiteralPath $csv) { $f = @(Leggi-Fotogrammi $csv); if ($f.Count) { $g.Ms.AddRange([double[]]$f); $g.Ultima = Conti-Fotogrammi $f; $g.Presentazione = $script:Presentazione; Aggiungi-Campione $g $script:Campione $g.Ultima; Controlla-Presentazione $g; Pubblica } }
+            elseif (Test-Path -LiteralPath $csv) { $f = @(Leggi-Fotogrammi $csv); if ($script:Campione -and $null -eq $script:Campione.Video) { if ($g.Carico.Count) { $script:Campione.Video = Carico-Scheda $g.Carico } else { $script:Campione = $null } }; if ($f.Count) { $g.Ms.AddRange([double[]]$f); $g.Ultima = Conti-Fotogrammi $f; $g.Presentazione = $script:Presentazione; Aggiungi-Campione $g $script:Campione $g.Ultima; Controlla-Presentazione $g; Pubblica } }
             elseif ($g.Pm.ExitCode -ne 0 -and -not $script:PmMuto) { Scrivi '  PresentMon non ha registrato: serve il permesso di Windows, si dà da Controllo PC'; $script:PmMuto = $true }
         } catch { Scrivi "  fotogrammi non letti: $($_.Exception.Message)" }
         Remove-Item -LiteralPath $csv -ErrorAction SilentlyContinue
         $g.Pm = $null
     } elseif ((Get-Date) -ge $g.PmProssimo -and (Get-Date) -ge $script:UltimaChiusura.AddSeconds(20)) {
-        $g.PmInizio = Get-Date; $g.PmProssimo = (Get-Date).AddSeconds($Cfg.fotogrammi.ogniSecondi)
+        $g.Carico.Clear(); $g.PmInizio = Get-Date; $g.PmProssimo = (Get-Date).AddSeconds($Cfg.fotogrammi.ogniSecondi)
         $g.PmFile = "$Dati\fotogrammi-$($g.Id).csv"
         Remove-Item -LiteralPath $g.PmFile -ErrorAction SilentlyContinue
         try {
-            $g.Pm = Start-Process $script:PresentMon "--process_id $($g.Id) --output_file `"$($g.PmFile)`" --timed $([int]$Cfg.fotogrammi.durataSecondi) --terminate_after_timed --no_console_stats$(if ((Versione-PresentMon $script:PresentMon) -ge [version]'2.4') { ' --track_pc_latency' }) --session_name PlayHush --stop_existing_session" -WindowStyle Hidden -PassThru
+            # Senza «--no_track_gpu» ogni avvio blocca il gioco per 40-50 ms (25 volte su 25)
+            $g.Pm = Start-Process $script:PresentMon "--process_id $($g.Id) --output_file `"$($g.PmFile)`" --timed $([int]$Cfg.fotogrammi.durataSecondi) --terminate_after_timed --no_console_stats --no_track_gpu$(if ((Versione-PresentMon $script:PresentMon) -ge [version]'2.4') { ' --track_pc_latency' }) --session_name PlayHush --stop_existing_session" -WindowStyle Hidden -PassThru
             [void]$g.Pm.Handle   # senza, PowerShell 5.1 perde il codice di uscita
         } catch { Scrivi "  PresentMon non parte: $($_.Exception.Message)"; $script:PresentMon = $null }
     }
@@ -924,7 +934,7 @@ function Nuova-Partita($t) {
         Watt = New-Object Collections.Generic.List[double]; Limite = New-Object Collections.Generic.List[double]; Gradi = New-Object Collections.Generic.List[double]
         Video = New-Object Collections.Generic.List[double]; Ram = New-Object Collections.Generic.List[double]; Ms = New-Object Collections.Generic.List[double]
         Ultima = $null; Titolo = Titolo-Gioco $t.Percorso $t.Nome; LiberatiGB = 0.0; Sfondo = 0; PiccoGB = 0.0; ModelliRimasti = $false; Foto = $null; FotoOra = $null; Conta = @{}; Frenati = @{}
-        Campioni = New-Object Collections.Generic.List[object]; Limiti = $null; VideoTotale = 0; RamPiena = ''; Pm = $null; PmFile = ''; PmInizio = Get-Date; PmProssimo = (Get-Date).AddSeconds([math]::Min(60, $Cfg.fotogrammi.ogniSecondi))
+        Carico = New-Object Collections.Generic.List[double]; Campioni = New-Object Collections.Generic.List[object]; Limiti = $null; VideoTotale = 0; RamPiena = ''; Pm = $null; PmFile = ''; PmInizio = Get-Date; PmProssimo = (Get-Date).AddSeconds([math]::Min(60, $Cfg.fotogrammi.ogniSecondi))
     }
 }
 
