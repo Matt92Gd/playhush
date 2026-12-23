@@ -106,7 +106,12 @@ function Comando($file, $argomenti, $secondi = 30) {
 }
 
 function Traduci($t) { if ('PlayHush.Lingua' -as [type]) { [PlayHush.Lingua]::T("$t") } else { "$t" } }
-function Scrivi($msg) { $msg = Traduci $msg; Add-Content -LiteralPath $FileLog -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $msg" -Encoding UTF8 }
+# Se il registro è occupato da un altro programma (un antivirus, un editor) si riprova per un attimo, invece di perdere la riga
+function Scrivi($msg) {
+    $riga = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $(Traduci $msg)"
+    for ($i = 0; $i -lt 10; $i++) { try { Add-Content -LiteralPath $FileLog -Value $riga -Encoding UTF8 -ErrorAction Stop; return } catch { Start-Sleep -Milliseconds 30 } }
+    Add-Content -LiteralPath $FileLog -Value $riga -Encoding UTF8
+}
 
 function Notifica($testo, $tipo = 'Info') { if ($Ponte) { $Ponte.Notifica($testo, $tipo) } }
 # Riassunto di cosa è stato fatto, mostrato nella finestra

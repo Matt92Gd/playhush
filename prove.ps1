@@ -206,6 +206,11 @@ try {
     $b = Foto @(@(10, 1, 'gioco', 'C:\G\gioco.exe', 40), @(20, 1, 'zip', 'C:\z.exe', 20), @(30, 10, 'figlio', 'C:\x.exe', 10), @(40, 1, 'discord', 'C:\d.exe', 10), @(50, 1, 'aiuto', 'C:\G\bin\aiuto.exe', 10), @(60, 1, 'miotool', 'C:\m.exe', 10), @(70, 1, 'calmo', 'C:\c.exe', 1))
     Prova 'frena solo chi disturba: non il gioco, la sua famiglia e i protetti' { Uguale (@(Scegli-Disturbatori $a $b 10 16 $gx $cb).Nome -join ',') 'zip' }
     $vf = { param([array]$righe) $h = @{}; foreach ($r in $righe) { $p = New-Object PlayHush.Processo; $p.Id = $r[0]; $p.Padre = $r[1]; $p.Nome = $r[2]; $p.Secondi = $r[3]; $p.Nascita = $r[0]; $h[[int]$r[0]] = $p.PSObject.BaseObject }; $h }
+    Prova 'il registro occupato per un attimo non perde la riga' {
+        Scrivi 'prima'; $chiuso = [IO.File]::Open($FileLog, 'Open', 'Read', 'None'); $p = [powershell]::Create()
+        try { [void]$p.AddScript({ param($f) Start-Sleep -Milliseconds 100; $f.Dispose() }).AddArgument($chiuso); $a = $p.BeginInvoke(); Scrivi 'riga con registro occupato'; $p.EndInvoke($a) } finally { $chiuso.Dispose(); $p.Dispose() }
+        Uguale @((Get-Content $FileLog -Encoding UTF8) -like '*riga con registro occupato').Count 1
+    }
     Prova 'la vedetta avvisa alla seconda lettura di fila, e non per il gioco e la sua famiglia' {
         # Gioco 10, figlio 11, launcher 1; «zip» pesa solo sommando i suoi due processi; a 6 secondi si calma
         $foto = { param($t, $zip) & $vf @(@(0, 0, '', (99 * $t)), @(1, 0, 'launcher', (2 * $t)), @(10, 1, 'gioco', (8 * $t)), @(11, 10, 'figlio', (2 * $t)), @(20, 5, 'zip', $zip), @(21, 5, 'ZIP', $zip), @(30, 5, 'poco', (0.1 * $t)), @($PID, 5, 'io', (3 * $t))) }
@@ -656,7 +661,7 @@ try {
                 Add-Type -TypeDefinition 'using System; using System.Threading; class P { static void Main() { for (int i = 0; i < 3; i++) new Thread(delegate() { while (true) { } }) { IsBackground = true }.Start(); Thread.Sleep(60000); } }' -OutputAssembly "$tmp\altro2\$nomeB.exe" -OutputType WindowsApplication
                 $script:g = Start-Process "$tmp\gioco2\$nomeG.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; $script:w = Start-Process $exe "--nascosto --prova $nomeG --dati `"$d2`"" -PassThru; [void]$script:w.Handle
                 $reg2 = { Get-Content "$d2\game-watch.log" -Encoding UTF8 -ErrorAction SilentlyContinue }; Aspetta { (& $reg2) -like '*GIOCO rilevato*' } 40 'ingresso'; Start-Sleep 4
-                $peso = Start-Process "$tmp\altro2\$nomeB.exe" -PassThru
+                $peso = Start-Process "$tmp\altro2\$nomeB.exe" -PassThru; $peso.PriorityClass = 'Normal'   # sui server di GitHub nasce già sotto il normale, e sembrerebbe frenato
                 try {
                     $tutti = "$($peso.ProcessorAffinity)"; $o = [Diagnostics.Stopwatch]::StartNew(); while ((Get-Process -Id $peso.Id).PriorityClass -eq 'Normal' -and $o.Elapsed.TotalSeconds -lt 20) { Start-Sleep -Milliseconds 100 }
                     Vero ($o.Elapsed.TotalSeconds -lt 12) "frenato dopo $([math]::Round($o.Elapsed.TotalSeconds, 1)) secondi"
