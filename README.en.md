@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Start a game and the rest goes quiet. Close it and everything goes back to how it was.</strong><br>
-  It keeps processor and video memory free for the game, and tells you which PC settings are costing you FPS. With measurements, so you can see whether it really helps.
+  It closes or holds back what takes resources away from the game, then puts it all back. No promised FPS: see the measurements.
 </p>
 
 <p align="center">
@@ -20,15 +20,33 @@
 
 ---
 
-A video conversion, an AI model left in memory, a forgotten FPS limit: these are the things that ruin a session. PlayHush finds them, clears the ones it can and points out the others. When you're done, it puts everything back exactly as it was.
+## 🎯 What it is for
 
-**What to expect.** If your PC isn't doing anything else while you play, the FPS stay the same: no program can give you power the graphics card doesn't have. You feel the difference when something is working alongside the game. [Here are the measurements](#-how-much-it-really-helps).
+**PlayHush is not an "FPS booster".** If your PC is already idle, closing programs and services adds no FPS: the graphics card has the power it has. In the measurements taken on an idle PC, the result is the same with and without PlayHush.
 
-## 🆕 What's new in 6.1
+It helps when your PC is also busy with something else. A video conversion, a sync or an AI model left in memory takes resources away from the game. PlayHush handles that by itself, every time you play:
 
-- **Quicker to react:** if a program grabs the processor while you play, it is noticed in a few seconds instead of about 30.
-- **NVIDIA card read from the driver:** fewer programs started during a match and, with several cards, the right one.
-- **Safer updates**, and internal errors always written to the log.
+1. **Before:** as soon as a game starts, it frees processor, RAM and video memory, and closes the programs you chose.
+2. **During:** if something gets heavy halfway through, it is held back within seconds.
+3. **After:** it reopens the programs and puts everything back as it was.
+
+It also checks your PC and points out what really costs performance, such as a forgotten FPS limit or a screen left at 60 Hz.
+
+| Useful if… | Changes little if… |
+| :--- | :--- |
+| you leave browsers, Docker, local AI or conversions running | you already close everything by hand before playing |
+| you want to play without preparing the PC every time | your PC does nothing else while you play |
+| you want to know what holds your games back | you only want more FPS: game settings, DLSS and the graphics card decide that |
+
+[Here are the measurements](#-how-much-it-really-helps), including the ones where nothing changes.
+
+## 🆕 What's new in 6.2
+
+- **Games recognized sooner:** as soon as something starts from a game folder, it checks every second instead of every 10.
+- **Two hitches fixed:** the one while measuring FPS and the one after closing Docker.
+- **Drives:** it warns if the NVIDIA driver writes too much to your SSD, and tells you if a USB drive disconnected and came back on its own.
+
+**Since 6.1:** a program that grabs the processor while you play is held back within seconds, instead of about 30.
 
 **Since 6.0:**
 
@@ -121,7 +139,7 @@ Measurements on long sessions and other PCs are still missing. If you run the co
 
 ## 🧭 How it works
 
-**Recognizing a game.** It looks at how much each program uses the 3D part of the graphics card. In a game folder (it finds Steam, Epic and Xbox by itself) 10% is enough. An unknown program must exceed 35% for three readings in a row. If it gets it wrong, press **Not a game**.
+**Recognizing a game.** It looks at how much each program uses the 3D part of the graphics card. In a game folder (it finds Steam, Epic and Xbox by itself) 10% is enough, and when a program starts from there it checks every second for two minutes. An unknown program must exceed 35% for three readings in a row. If it gets it wrong, press **Not a game**.
 
 **Giving the game priority.** It lowers your background programs by one step: they work as usual until the game needs the processor, then the game goes first.
 

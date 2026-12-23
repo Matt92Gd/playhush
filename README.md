@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Avvii un gioco, il resto fa silenzio. Lo chiudi e torna tutto com'era.</strong><br>
-  Tiene liberi per il gioco processore e memoria video, e ti dice quali impostazioni del PC ti fanno perdere FPS. Con le misure per vedere se serve davvero.
+  Chiude o frena ciò che ruba risorse al gioco, poi rimette tutto a posto. Niente FPS promessi: ci sono le misure.
 </p>
 
 <p align="center">
@@ -21,7 +21,9 @@
 <p align="center">
   <a href="https://github.com/Matt92Gd/playhush/releases/latest"><strong>Scarica</strong></a>
   &nbsp;·&nbsp;
-  <a href="#-novità-della-61">Novità</a>
+  <a href="#-a-cosa-serve">A cosa serve</a>
+  &nbsp;·&nbsp;
+  <a href="#-novità-della-62">Novità</a>
   &nbsp;·&nbsp;
   <a href="#-anteprima">Anteprima</a>
   &nbsp;·&nbsp;
@@ -40,15 +42,33 @@
 
 ---
 
-Una conversione video, un modello AI rimasto in memoria, un limite di FPS dimenticato: sono queste le cose che rovinano una partita. PlayHush le trova, toglie di mezzo quelle che può e ti segnala le altre. Alla fine rimette tutto esattamente com'era.
+## 🎯 A cosa serve
 
-**Cosa aspettarti.** Se mentre giochi il PC non sta facendo altro, gli FPS restano gli stessi: nessun programma può darti potenza che la scheda video non ha. La differenza si sente quando qualcosa lavora insieme al gioco. [Qui ci sono le misure](#-quanto-serve-davvero).
+**PlayHush non è un «FPS booster».** Se il PC è già libero, chiudere programmi e servizi non aggiunge FPS: la potenza della scheda video resta quella. Nelle misure fatte a PC libero, con e senza PlayHush il risultato è lo stesso.
 
-## 🆕 Novità della 6.1
+Serve quando il PC sta facendo anche altro. Una conversione video, una sincronizzazione o un modello AI rimasto in memoria tolgono risorse al gioco. PlayHush se ne occupa da solo, a ogni partita:
 
-- **Freno più rapido:** se un programma si prende il processore mentre giochi, se ne accorge in pochi secondi invece di circa 30.
-- **Scheda NVIDIA letta dal driver:** meno programmi avviati durante la partita e, con più schede, quella giusta.
-- **Aggiornamenti più sicuri** ed errori interni sempre scritti nel registro.
+1. **Prima:** appena parte un gioco, libera processore, RAM e memoria video, e chiude i programmi che hai scelto tu.
+2. **Durante:** se qualcosa comincia a pesare a metà partita, lo frena in pochi secondi.
+3. **Dopo:** riapre i programmi e rimette tutto com'era.
+
+In più controlla il PC e ti segnala ciò che fa perdere prestazioni davvero, come un limite di FPS dimenticato o uno schermo rimasto a 60 Hz.
+
+| Ti serve se… | Ti cambia poco se… |
+| :--- | :--- |
+| lasci aperti browser, Docker, AI locale o conversioni | prima di giocare chiudi già tutto a mano |
+| vuoi giocare senza preparare il PC ogni volta | il PC non fa altro mentre giochi |
+| vuoi sapere cosa frena i tuoi giochi | cerchi solo più FPS: lì contano grafica del gioco, DLSS e scheda video |
+
+[Qui ci sono le misure](#-quanto-serve-davvero), anche quelle in cui non cambia niente.
+
+## 🆕 Novità della 6.2
+
+- **Riconosce prima i giochi:** appena parte qualcosa da una cartella di giochi, controlla ogni secondo invece di ogni 10.
+- **Due scatti in meno:** sistemati quello durante la misura degli FPS e quello dopo la chiusura di Docker.
+- **Dischi:** avvisa se il driver NVIDIA scrive troppo sull'SSD, e dice se un disco USB si è scollegato ed è tornato da solo.
+
+**Dalla 6.1:** chi si prende il processore mentre giochi viene frenato in pochi secondi, invece di circa 30.
 
 **Dalla 6.0:**
 
@@ -160,7 +180,7 @@ flowchart LR
   F --> G["Rimette tutto<br>com'era"]
 ```
 
-**Come riconosce un gioco.** Guarda quanto ogni programma usa la parte 3D della scheda video. Se sta in una cartella di giochi (Steam, Epic e Xbox le trova da solo) basta il 10%. Se è sconosciuto, deve superare il 35% per tre letture di fila. Se sbaglia, premi **Non è un gioco**.
+**Come riconosce un gioco.** Guarda quanto ogni programma usa la parte 3D della scheda video. Se sta in una cartella di giochi (Steam, Epic e Xbox le trova da solo) basta il 10%, e appena parte un programma da lì controlla ogni secondo per due minuti. Se è sconosciuto, deve superare il 35% per tre letture di fila. Se sbaglia, premi **Non è un gioco**.
 
 **Come dà la precedenza.** Abbassa di un gradino la priorità dei tuoi programmi in background: finché il gioco non ha bisogno del processore lavorano come sempre, quando ne ha bisogno passa lui.
 
