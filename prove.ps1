@@ -446,6 +446,8 @@ try {
         $u = [pscustomobject]@{ Titolo = 'Corse'; Presentazione = 'Composed: Flip' }
         $r = @(Avvisi-Schermo 240 (& $nvs $VSyncNo 237) $true 120 $u); Uguale (@($r | Where-Object Esito -eq 'attenzione').Nome -join ',') 'G-Sync,Limite di FPS'; Vero ("$($r.Testo)" -like '*RivaTuner ferma i giochi a 120 FPS*') "$($r.Testo)"; Vero ($r.Nome -contains 'V-Sync con G-Sync') 'manca V-Sync'
         $r = @(Avvisi-Schermo 240 (& $nvs $VSyncNo 237) $true 0 $null); Uguale ($r.Nome -join ',') 'MPO,V-Sync con G-Sync'; Uguale @($r | Where-Object Esito -eq 'attenzione').Count 0
+        $r = @(Avvisi-Schermo 144 (& $nvs $VSyncSi 138) $true 0 $u)[0]; Uguale $r.Apri '' 'con Flip:'; Vero ($r.Testo -like '*si aggiorna dopo la prossima.') $r.Testo
+        $u.Presentazione = 'Composed: Copy with GPU GDI'; Vero (@(Avvisi-Schermo 144 (& $nvs $VSyncSi 138) $true 0 $u)[0].Apri -like 'ms-settings:*') 'con Copy serve il pulsante'
         $u.Presentazione = 'Hardware Composed: Independent Flip'; $r = @(Avvisi-Schermo 144 (& $nvs $VSyncSi 138) $false 0 $u); Uguale $r.Count 1; Uguale $r[0].Esito 'ok'
         $u.Presentazione = 'Composed: Flip'; Uguale (@(Avvisi-Schermo 144 (& $nvs $VSyncSi 0 2) $false 0 $u).Esito -join ',') 'ok' 'G-Sync anche in finestra'; Uguale (@(Avvisi-Schermo 60 $null $true 0 $u).Esito -join ',') 'ok' 'senza NVIDIA'
     }

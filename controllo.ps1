@@ -136,7 +136,8 @@ function Avvisi-Schermo($hz, $nv, $mpoSpento, $rivaTuner, $ultima) {
     $e = { param($nome, $esito, $testo, $apri = '') [pscustomobject]@{ Nome = $nome; Esito = $esito; Testo = $testo; Apri = $apri; Obiettivo = '' } }
     $gsync = Modo-Gsync $nv; $dati = 0; $composto = $gsync -eq 1 -and $ultima -and $ultima.Presentazione -like 'Composed*' -and $ultima.Presentazione -notlike '*Independent*'
     if ($composto) {
-        & $e 'G-Sync' 'attenzione' "È attivo solo a schermo intero, ma nell'ultima partita ($($ultima.Titolo)) le immagini passavano dal compositore di Windows: probabilmente G-Sync non lavorava. Prova lo schermo intero esclusivo nel gioco$(if ($mpoSpento) { ', oppure riattiva MPO, che su questo PC è spento' })." 'ms-settings:display-advancedgraphics-default'; $dati++
+        # «Ottimizzazioni per i giochi in finestra» serve solo ai giochi che copiano l'immagine: con Flip il pulsante porterebbe a un'impostazione che non risolve
+        & $e 'G-Sync' 'attenzione' "È attivo solo a schermo intero, ma nell'ultima partita ($($ultima.Titolo)) le immagini passavano dal compositore di Windows: probabilmente G-Sync non lavorava. Prova lo schermo intero esclusivo nel gioco$(if ($mpoSpento) { ', oppure riattiva MPO, che su questo PC è spento' }). L'avviso riguarda quella partita e si aggiorna dopo la prossima." $(if ($ultima.Presentazione -like '*Copy*') { 'ms-settings:display-advancedgraphics-default' } else { '' }); $dati++
     } elseif ($gsync -eq 1 -and $mpoSpento) {
         & $e 'MPO' 'info' 'È spento: di solito si fa contro lo sfarfallio. Però i giochi in finestra senza bordi passano dal compositore di Windows, e lì G-Sync impostato «solo a schermo intero» non lavora.'; $dati++
     }
