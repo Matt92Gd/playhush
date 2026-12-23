@@ -21,7 +21,7 @@
 <p align="center">
   <a href="https://github.com/Matt92Gd/playhush/releases/latest"><strong>Scarica</strong></a>
   &nbsp;·&nbsp;
-  <a href="#-novità-della-60">Novità</a>
+  <a href="#-novità-della-61">Novità</a>
   &nbsp;·&nbsp;
   <a href="#-anteprima">Anteprima</a>
   &nbsp;·&nbsp;
