@@ -10,16 +10,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Matt92Gd/playhush/releases/latest"><img src="https://img.shields.io/github/v/release/Matt92Gd/playhush?style=flat-square&label=versione" alt="Ultima versione"></a>
+  <a href="https://github.com/Matt92Gd/playhush/releases/latest"><img src="https://img.shields.io/github/v/release/Matt92Gd/playhush?style=flat-square&label=versione&cacheSeconds=300" alt="Ultima versione"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0ea5e9?style=flat-square" alt="Windows 10 e 11">
   <img src="https://img.shields.io/badge/Amministratore-non%20serve-10b981?style=flat-square" alt="Non serve essere amministratore">
-  <a href="https://github.com/Matt92Gd/playhush/actions/workflows/controlli.yml"><img src="https://img.shields.io/github/actions/workflow/status/Matt92Gd/playhush/controlli.yml?style=flat-square&label=prove" alt="Esito delle prove automatiche"></a>
+  <a href="https://github.com/Matt92Gd/playhush/actions/workflows/controlli.yml"><img src="https://img.shields.io/github/actions/workflow/status/Matt92Gd/playhush/controlli.yml?style=flat-square&label=prove&cacheSeconds=300" alt="Esito delle prove automatiche"></a>
 </p>
 
 <p align="center"><b>Italiano</b> · <a href="README.en.md">English</a></p>
 
 <p align="center">
   <a href="https://github.com/Matt92Gd/playhush/releases/latest"><strong>Scarica</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#-novità-della-60">Novità</a>
   &nbsp;·&nbsp;
   <a href="#-anteprima">Anteprima</a>
   &nbsp;·&nbsp;
@@ -41,6 +43,18 @@
 Una conversione video, un modello AI rimasto in memoria, un limite di FPS dimenticato: sono queste le cose che rovinano una partita. PlayHush le trova, toglie di mezzo quelle che può e ti segnala le altre. Alla fine rimette tutto esattamente com'era.
 
 **Cosa aspettarti.** Se mentre giochi il PC non sta facendo altro, gli FPS restano gli stessi: nessun programma può darti potenza che la scheda video non ha. La differenza si sente quando qualcosa lavora insieme al gioco. [Qui ci sono le misure](#-quanto-serve-davvero).
+
+## 🆕 Novità della 6.0
+
+- **Si installa come ogni altro programma:** menu Start, disinstallazione dalle impostazioni di Windows, niente permessi di amministratore. Oppure si usa senza installarlo.
+- **Guida iniziale:** tre schermate brevi per capire cosa fa e scegliere cosa può fare.
+- **FPS senza preparativi:** PresentMon di Intel è incluso e il permesso di Windows si dà con un pulsante.
+- **Italiano e inglese:** finestra, avvisi, consigli e registro. Si cambia quando vuoi in Impostazioni.
+- **Aggiornamenti semplici:** apri il file nuovo e lui aggiorna quello installato. Impostazioni e partite restano.
+
+<p align="center"><img src="docs/guida.png" width="80%" alt="Prima schermata della guida iniziale, con la scelta della lingua e il pulsante Installa"></p>
+
+Tutte le versioni sono in [NOVITA.md](NOVITA.md).
 
 ## 📸 Anteprima
 

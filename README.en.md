@@ -10,10 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Matt92Gd/playhush/releases/latest"><img src="https://img.shields.io/github/v/release/Matt92Gd/playhush?style=flat-square&label=version" alt="Latest version"></a>
+  <a href="https://github.com/Matt92Gd/playhush/releases/latest"><img src="https://img.shields.io/github/v/release/Matt92Gd/playhush?style=flat-square&label=version&cacheSeconds=300" alt="Latest version"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0ea5e9?style=flat-square" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/Administrator-not%20needed-10b981?style=flat-square" alt="No administrator rights needed">
-  <a href="https://github.com/Matt92Gd/playhush/actions/workflows/controlli.yml"><img src="https://img.shields.io/github/actions/workflow/status/Matt92Gd/playhush/controlli.yml?style=flat-square&label=tests" alt="Automated test results"></a>
+  <a href="https://github.com/Matt92Gd/playhush/actions/workflows/controlli.yml"><img src="https://img.shields.io/github/actions/workflow/status/Matt92Gd/playhush/controlli.yml?style=flat-square&label=tests&cacheSeconds=300" alt="Automated test results"></a>
 </p>
 
 <p align="center"><a href="README.md">Italiano</a> · <b>English</b></p>
@@ -23,6 +23,16 @@
 A video conversion, an AI model left in memory, a forgotten FPS limit: these are the things that ruin a session. PlayHush finds them, clears the ones it can and points out the others. When you're done, it puts everything back exactly as it was.
 
 **What to expect.** If your PC isn't doing anything else while you play, the FPS stay the same: no program can give you power the graphics card doesn't have. You feel the difference when something is working alongside the game. [Here are the measurements](#-how-much-it-really-helps).
+
+## 🆕 What's new in 6.0
+
+- **Installs like any other program:** Start menu, uninstall from Windows settings, no administrator rights. Or use it without installing.
+- **Welcome guide:** three short screens to see what it does and choose what it may do.
+- **FPS with no setup:** Intel's PresentMon is included, and the Windows permission takes one button.
+- **English and Italian:** window, notifications, suggestions and log. Switch any time in Settings.
+- **Simple updates:** open the new file and it updates the installed one. Settings and sessions are kept.
+
+<p align="center"><img src="docs/en/guida.png" width="80%" alt="First screen of the welcome guide, with the language choice and the Install button"></p>
 
 ## 📸 Preview
 
