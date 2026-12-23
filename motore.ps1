@@ -1,7 +1,7 @@
 ﻿# PlayHush: funzioni. Questo file non fa niente da solo: lo caricano il programma (con ciclo.ps1) e prove.ps1.
 # Regola fissa: il processo del gioco non viene MAI aperto né modificato. ID, nome, percorso e tempi si leggono da Windows (WMI).
 
-$Versione = '5.4.0'
+$Versione = '5.6.0'
 
 # ---------- Configurazione ----------
 
@@ -1161,7 +1161,7 @@ function Controlla-Disco($g) {
     if ($script:DischiAvvisati[$l] -ne "$($p.Ultimo)") { $script:DischiAvvisati[$l] = "$($p.Ultimo)"; Avvisa "Il gioco è su un disco USB. $testo" }
 }
 
-# ---------- Schermo e scheda NVIDIA: sola lettura ----------
+# ---------- Schermo e scheda NVIDIA ----------
 
 # Impostazioni globali del Pannello NVIDIA: @{ codice = valore }. Mancano quelle mai cambiate. $null senza driver NVIDIA.
 function Leggi-Nvidia {
@@ -1172,7 +1172,7 @@ function Leggi-Nvidia {
 }
 function Valore-Nv($nv, $id, $base = 0) { if ($nv -and $nv.ContainsKey($id)) { $nv[$id] } else { $base } }
 $NvVSync = 0x00A879CF; $NvLimite = 0x10835002; $NvPotenza = 0x1057EB71; $NvLatenza = 0x007BA09E; $NvTexture = 0x00CE2691; $NvCache = 0x00AC8497; $NvModello = 0x10E41DF3; $NvModelloSi = 0x10E41E01; $NvDlss = 0x10AFB768; $NvGsync = 0x1194F158; $NvVrr = 0x1094F1F7
-$VSyncNo = 0x08416747; $VSyncSi = 0x47814940
+$VSyncNo = 0x08416747; $VSyncSi = 0x47814940; $NvUltra = 0x10835000, 0x0005F543
 # 0 = spento, 1 = solo a schermo intero, 2 = anche in finestra
 function Modo-Gsync($nv) { if (Valore-Nv $nv $NvGsync) { Valore-Nv $nv $NvVrr } else { 0 } }
 
@@ -1217,6 +1217,7 @@ function Controlla-Presentazione($g) {
 }
 
 # Consigli per tre obiettivi. Non cambiano niente: dicono com'è, come converrebbe e perché.
+# Firma = cosa scriverebbe «Applica»: "codice:adesso:dopo;..." ("-" se la voce manca). Vuota se va già bene o se la scelta resta a chi gioca (DLSS).
 function Consigli-Nvidia($nv, $hz) {
     $gsync = [bool](Modo-Gsync $nv); $sotto = if ($hz) { [int][math]::Floor($hz - $hz * $hz / 3600) } else { 0 }   # 144 -> 138, 240 -> 224
     $nomeVSync = @{ $VSyncNo = 'disattivata'; $VSyncSi = 'attivata'; 0x60925292 = 'la decide il gioco'; 0x18888888 = 'rapida' }
@@ -1225,30 +1226,87 @@ function Consigli-Nvidia($nv, $hz) {
     $dice = { param($t, $x) if ($t.ContainsKey([int]$x)) { $t[[int]$x] } else { 'valore particolare' } }
     $vs = Valore-Nv $nv $NvVSync 0x60925292; $lim = (Valore-Nv $nv $NvLimite) -band 0x3FF; $pot = Valore-Nv $nv $NvPotenza 5; $lat = Valore-Nv $nv $NvLatenza; $tex = Valore-Nv $nv $NvTexture; $cache = Valore-Nv $nv $NvCache -1
     $mod = if (Valore-Nv $nv $NvModelloSi) { Valore-Nv $nv $NvModello } else { 0 }; $dlss = Valore-Nv $nv $NvDlss 3
+    # La bassa latenza sta in più voci: quella «Ultra» ne aggiunge due, che si spengono solo se ci sono
+    $senzaLatenza = @{ $NvLatenza = 0 }; foreach ($k in $NvUltra) { if ($nv -and $nv.ContainsKey($k)) { $senzaLatenza[$k] = 0 } }
     foreach ($o in 'fps', 'equilibrato', 'qualita') {
-        $r = { param($nome, $ora, $giusto, $consiglio, $perche) [pscustomobject]@{ Nome = $nome; Esito = $(if ($giusto) { 'ok' } else { 'info' }); Testo = "Ora: $ora. $(if ($giusto) { 'Va bene così.' } else { "Consigliato: $consiglio." })`n$perche"; Apri = ''; Obiettivo = $o } }
+        $r = { param($nome, $ora, $giusto, $consiglio, $perche, $scrivi, $dopo = $consiglio) [pscustomobject]@{ Ora = $ora; Dopo = $dopo; Firma = $(if (-not $giusto -and $scrivi) { @($scrivi.Keys | Sort-Object | ForEach-Object { "$($_):$(Valore-Nv $nv $_ '-'):$($scrivi[$_])" }) -join ';' } else { '' }); Nome = $nome; Esito = $(if ($giusto) { 'ok' } else { 'info' }); Testo = "Ora: $ora. $(if ($giusto) { 'Va bene così.' } else { "Consigliato: $consiglio." })`n$perche"; Apri = ''; Obiettivo = $o } }
         $max = $o -eq 'fps'
-        if ($max) { & $r 'Sincronizzazione verticale' (& $dice $nomeVSync $vs) ($vs -eq $VSyncNo) 'disattivata' 'Nessun fotogramma aspetta lo schermo. In cambio puoi vedere righe orizzontali.' }
-        elseif ($gsync) { & $r 'Sincronizzazione verticale' (& $dice $nomeVSync $vs) ($vs -eq $VSyncSi) 'attivata qui e spenta nei giochi' 'Insieme a G-Sync toglie le righe orizzontali anche quando gli FPS oscillano.' }
-        else { & $r 'Sincronizzazione verticale' (& $dice $nomeVSync $vs) ($vs -eq 0x60925292) 'la decide il gioco' 'Senza G-Sync conviene scegliere gioco per gioco.' }
-        if ($max -or -not $gsync) { & $r 'Frequenza fotogrammi massima' $(if ($lim) { "$lim FPS" } else { 'nessun limite' }) (-not $lim) 'nessun limite' 'Un limite qui vale per tutti i giochi.' }
-        elseif ($sotto) { & $r 'Frequenza fotogrammi massima' $(if ($lim) { "$lim FPS" } else { 'nessun limite' }) ($lim -ge $sotto - 6 -and $lim -le $hz - 2) "circa $sotto FPS" "Poco sotto i $hz Hz dello schermo, così G-Sync lavora sempre. Se lo schermo sfarfalla nelle scene scure, conta che gli FPS restino costanti." }
-        & $r 'Filtro texture, qualità' (& $dice $nomeTexture $tex) $(if ($max) { $tex -eq 20 } elseif ($o -eq 'qualita') { $tex -eq -10 } else { $tex -eq 0 }) $(if ($max) { 'prestazioni elevate' } elseif ($o -eq 'qualita') { 'alta qualità' } else { 'qualità' }) 'Sulle schede recenti la differenza di FPS è piccola.'
-        & $r 'Modalità bassa latenza' $(if ($lat -eq 1) { 'attivata' } elseif ($lat) { "$lat fotogrammi" } else { 'disattivata' }) (-not $lat) 'disattivata' 'Se il gioco ha NVIDIA Reflex usa quello, che lavora meglio. Senza Reflex puoi provarla nel singolo gioco.'
-        & $r 'Gestione dell''alimentazione' $(if ($pot -eq 1) { 'prestazioni massime' } else { 'normale' }) ($pot -ne 1) 'normale' 'La scheda sale da sola quando serve. «Prestazioni massime» consuma di più anche a riposo.'
-        & $r 'Cache degli shader' $(if ($cache -eq -1) { 'predefinita' } elseif ($cache -eq 0) { 'spenta' } elseif ($cache -ge 1024) { "$([math]::Round($cache / 1024)) GB" } else { "$cache MB" }) ($cache -eq -1 -or $cache -ge 10240) 'predefinita, oppure almeno 10 GB' 'Se è troppo piccola gli shader si ricreano, e il gioco va a scatti.'
+        if ($max) { & $r 'Sincronizzazione verticale' (& $dice $nomeVSync $vs) ($vs -eq $VSyncNo) 'disattivata' 'Nessun fotogramma aspetta lo schermo. In cambio puoi vedere righe orizzontali.' @{ $NvVSync = $VSyncNo } }
+        elseif ($gsync) { & $r 'Sincronizzazione verticale' (& $dice $nomeVSync $vs) ($vs -eq $VSyncSi) 'attivata qui e spenta nei giochi' 'Insieme a G-Sync toglie le righe orizzontali anche quando gli FPS oscillano.' @{ $NvVSync = $VSyncSi } 'attivata' }
+        else { & $r 'Sincronizzazione verticale' (& $dice $nomeVSync $vs) ($vs -eq 0x60925292) 'la decide il gioco' 'Senza G-Sync conviene scegliere gioco per gioco.' @{ $NvVSync = 0x60925292 } }
+        if ($max -or -not $gsync) { & $r 'Frequenza fotogrammi massima' $(if ($lim) { "$lim FPS" } else { 'nessun limite' }) (-not $lim) 'nessun limite' 'Un limite qui vale per tutti i giochi.' @{ $NvLimite = 0 } }
+        elseif ($sotto) { & $r 'Frequenza fotogrammi massima' $(if ($lim) { "$lim FPS" } else { 'nessun limite' }) ($lim -ge $sotto - 6 -and $lim -le $hz - 2) "circa $sotto FPS" "Poco sotto i $hz Hz dello schermo, così G-Sync lavora sempre. Se lo schermo sfarfalla nelle scene scure, conta che gli FPS restino costanti." @{ $NvLimite = $sotto } "$sotto FPS" }
+        & $r 'Filtro texture, qualità' (& $dice $nomeTexture $tex) $(if ($max) { $tex -eq 20 } elseif ($o -eq 'qualita') { $tex -eq -10 } else { $tex -eq 0 }) $(if ($max) { 'prestazioni elevate' } elseif ($o -eq 'qualita') { 'alta qualità' } else { 'qualità' }) 'Sulle schede recenti la differenza di FPS è piccola.' @{ $NvTexture = $(if ($max) { 20 } elseif ($o -eq 'qualita') { -10 } else { 0 }) }
+        & $r 'Modalità bassa latenza' $(if ($lat -eq 1) { 'attivata' } elseif ($lat) { "$lat fotogrammi" } else { 'disattivata' }) (-not $lat) 'disattivata' 'Se il gioco ha NVIDIA Reflex usa quello, che lavora meglio. Senza Reflex puoi provarla nel singolo gioco.' $senzaLatenza
+        & $r 'Gestione dell''alimentazione' $(if ($pot -eq 1) { 'prestazioni massime' } else { 'normale' }) ($pot -ne 1) 'normale' 'La scheda sale da sola quando serve. «Prestazioni massime» consuma di più anche a riposo.' @{ $NvPotenza = 5 }
+        & $r 'Cache degli shader' $(if ($cache -eq -1) { 'predefinita' } elseif ($cache -eq 0) { 'spenta' } elseif ($cache -ge 1024) { "$([math]::Round($cache / 1024)) GB" } else { "$cache MB" }) ($cache -eq -1 -or $cache -ge 10240) 'predefinita, oppure almeno 10 GB' 'Se è troppo piccola gli shader si ricreano, e il gioco va a scatti.' @{ $NvCache = 10240 } '10 GB'
         & $r 'Modello DLSS' $(if ($mod -eq 0x00FFFFFF) { 'quello scelto da NVIDIA' } elseif ($mod -ge 1 -and $mod -le 26) { "modello $([char](64 + $mod))" } elseif ($mod) { 'valore particolare' } else { 'lo decide il gioco' }) ($mod -eq 0x00FFFFFF) 'la voce «Consigliato» dell''app NVIDIA' 'Sceglie il modello adatto a ogni modalità DLSS, anche nei giochi che ne usano uno vecchio.'
         $meta = if ($max) { 'Prestazioni, o Prestazioni ultra in 4K' } elseif ($o -eq 'qualita') { 'DLAA, o Qualità se gli FPS non bastano' } else { 'Qualità, poi Bilanciato se gli FPS non bastano' }
         & $r 'DLSS nei giochi' (& $dice $nomeDlss $dlss) $false $meta 'È la voce che cambia di più gli FPS: si sceglie nel menu grafico di ogni gioco.'
     }
 }
 
+# ---------- Applicare i consigli NVIDIA e tornare indietro ----------
+# Si parte solo da un ordine confermato nella finestra. I valori di prima vanno su disco prima di toccare il driver, e ci restano finché non si torna indietro.
+
+function Scrivi-Nvidia($codici, $valori) { [PlayHush.Nvidia]::Scrivi([int[]]$codici, [string[]]$valori) }
+function Prima-Nvidia {
+    if (-not (Test-Path -LiteralPath $FileNvidia)) { return }
+    $j = Get-Content -LiteralPath $FileNvidia -Raw -Encoding UTF8 | ConvertFrom-Json; $j.voci
+}
+function Salva-PrimaNvidia($voci) {
+    if (-not @($voci).Count) { Remove-Item -LiteralPath $FileNvidia -ErrorAction SilentlyContinue; return }
+    [IO.File]::WriteAllText("$FileNvidia.nuovo", (@{ voci = @($voci) } | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false)); Move-Item -LiteralPath "$FileNvidia.nuovo" $FileNvidia -Force
+}
+# Cosa cambierebbe tornando indietro. Le voci già com'erano non compaiono.
+function Ritorno-Nvidia($nv) {
+    if (-not $nv) { return }
+    foreach ($v in @(Prima-Nvidia)) {
+        $adesso = @($v.codici | ForEach-Object { "$(Valore-Nv $nv $_.codice '-')" }); if (($adesso -join ';') -eq (@($v.codici.era) -join ';')) { continue }
+        $i = 0; $firma = @(foreach ($c in $v.codici) { "$($c.codice):$($adesso[$i]):$($c.era)"; $i++ }) -join ';'
+        [pscustomobject]@{ Nome = $v.nome; Esito = 'info'; Testo = ''; Apri = ''; Obiettivo = 'indietro'; Ora = $(if (($adesso -join ';') -eq (@($v.codici.messo) -join ';')) { $v.messo } else { 'cambiata a mano' }); Dopo = $v.era; Firma = $firma }
+    }
+}
+# $scelta = fps, equilibrato, qualita o indietro. $attesa = le firme mostrate nella finestra: se nel frattempo qualcosa è cambiato, non si scrive niente.
+function Cambia-Nvidia($scelta, $attesa) {
+    if ($script:gioco) { throw 'Chiudi prima il gioco: le impostazioni NVIDIA si leggono all''avvio.' }
+    $nv = Leggi-Nvidia; if (-not $nv) { throw 'Il driver NVIDIA non risponde.' }
+    $voci = @(if ($scelta -eq 'indietro') { Ritorno-Nvidia $nv } else { Consigli-Nvidia $nv (Hz-Schermo) | Where-Object { $_.Obiettivo -eq $scelta -and $_.Firma } })
+    if (-not $voci.Count -or (@($voci.Firma) -join '|') -ne $attesa) { throw 'Le impostazioni sono cambiate nel frattempo. Riguarda l''elenco e riprova.' }
+    $tocchi = @($voci.Firma -split ';' | ForEach-Object { $p = $_.Split(':'); [pscustomobject]@{ codice = [int]$p[0]; era = $p[1]; messo = $p[2] } })
+    $copia = @(Prima-Nvidia)
+    if ($scelta -ne 'indietro') {
+        $nuove = foreach ($v in $voci) {
+            $gia = $copia | Where-Object nome -eq $v.Nome | Select-Object -First 1; $era = $v.Ora
+            $codici = @(foreach ($p in $v.Firma.Split(';')) {
+                $c, $da, $a = $p.Split(':'); $prima = $gia.codici | Where-Object { "$($_.codice)" -eq $c }
+                # Il valore da ricordare è quello di prima del nostro primo intervento, a meno che poi non sia stato cambiato a mano
+                if ($prima -and "$($prima.messo)" -eq $da) { $da = $prima.era; $era = $gia.era }
+                @{ codice = [int]$c; era = "$da"; messo = "$a" }
+            })
+            [pscustomobject]@{ nome = $v.Nome; era = $era; messo = $v.Dopo; codici = $codici }
+        }
+        Salva-PrimaNvidia (@($copia | Where-Object { $_.nome -notin $voci.Nome }) + @($nuove))
+    }
+    $e = Scrivi-Nvidia $tocchi.codice @($tocchi.messo | ForEach-Object { if ($_ -eq '-') { '' } else { $_ } })
+    if ($e) { if ($scelta -ne 'indietro') { Salva-PrimaNvidia $copia }; throw "Il driver ha rifiutato la modifica (codice $e). Non è cambiato niente." }
+    $dopo = Leggi-Nvidia; $male = @($tocchi | Where-Object { "$(Valore-Nv $dopo $_.codice '-')" -ne $_.messo })
+    if ($male.Count) { throw 'Il driver non ha tenuto tutte le modifiche. Premi Ricontrolla per vedere com''è adesso.' }
+    if ($scelta -eq 'indietro') { Salva-PrimaNvidia @() }
+    foreach ($v in $voci) { Scrivi "NVIDIA: $($v.Nome), da $($v.Ora) a $($v.Dopo)" }
+    $n = if ($voci.Count -eq 1) { 'una voce' } else { "$($voci.Count) voci" }
+    if ($scelta -eq 'indietro') { "Fatto: $n come prima. Vale dal prossimo avvio dei giochi." } else { "Fatto: $n cambiate e ricontrollate. Vale dal prossimo avvio dei giochi.".Replace('una voce cambiate e ricontrollate', 'una voce cambiata e ricontrollata') }
+}
+
 # ---------- Controllo del PC: sola lettura ----------
+
+function Schermo-Principale { Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.CurrentRefreshRate -gt 1 -and $_.MaxRefreshRate -gt 1 } | Sort-Object CurrentHorizontalResolution -Descending | Select-Object -First 1 }
+function Hz-Schermo { [int](Schermo-Principale).CurrentRefreshRate }
 
 function Controlli-PC {
     $e = { param($nome, $esito, $testo, $apri = '') [pscustomobject]@{ Nome = $nome; Esito = $esito; Testo = $testo; Apri = $apri; Obiettivo = '' } }
     $s = Stato-Scheda
-    $v = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.CurrentRefreshRate -gt 1 -and $_.MaxRefreshRate -gt 1 } | Sort-Object CurrentHorizontalResolution -Descending | Select-Object -First 1
+    $v = Schermo-Principale
     if ($v) {
         if ($v.CurrentRefreshRate -lt $v.MaxRefreshRate - 2) { & $e 'Frequenza dello schermo' 'attenzione' "È a $($v.CurrentRefreshRate) Hz ma può arrivare a $($v.MaxRefreshRate): stai perdendo fluidità." 'ms-settings:display-advanced' }
         else { & $e 'Frequenza dello schermo' 'ok' "$($v.CurrentRefreshRate) Hz, il massimo per questa risoluzione." }
@@ -1282,5 +1340,5 @@ function Controlli-PC {
         if ($male) { & $e 'Dischi USB con giochi' 'attenzione' (($male | ForEach-Object { Testo-Disco $_ }) -join "`n") } else { & $e 'Dischi USB con giochi' 'ok' "$(($usb | ForEach-Object { "$($_.Lettera):" }) -join ', ') nessuno scollegamento e nessun errore negli ultimi 7 giorni." }
     }
     if ($script:PresentMon) { & $e 'Misura degli FPS' 'ok' 'PresentMon trovato.' } else { & $e 'Misura degli FPS' 'info' 'PresentMon non trovato: il rapporto non avrà gli FPS.' }
-    if ($nv) { Consigli-Nvidia $nv $hz }
+    if ($nv) { Consigli-Nvidia $nv $hz; Ritorno-Nvidia $nv }
 }

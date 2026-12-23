@@ -52,7 +52,7 @@ Una conversione video, un modello AI rimasto in memoria, un limite di FPS diment
 
 | Programmi | Partite | Consigli NVIDIA |
 | :---: | :---: | :---: |
-| <img src="docs/programmi.png" alt="Elenco dei programmi con la scelta di cosa fare mentre giochi"> | <img src="docs/partite.png" alt="Confronto con e senza interventi e cronologia delle partite"> | <img src="docs/consigli.png" alt="Controllo PC: consigli per il Pannello NVIDIA, con valore attuale, valore consigliato e motivo"> |
+| <img src="docs/programmi.png" alt="Elenco dei programmi con la scelta di cosa fare mentre giochi"> | <img src="docs/partite.png" alt="Confronto con e senza interventi e cronologia delle partite"> | <img src="docs/consigli.png" alt="Controllo PC: consigli per il Pannello NVIDIA e conferma prima di applicarli, con i valori di prima e dopo"> |
 | Decidi tu per ognuno | Con e senza, a confronto | Com'è, come converrebbe, perché |
 
 <p align="center"><sub>Giochi, programmi e numeri delle immagini sono inventati: non sono risultati promessi.</sub></p>
@@ -81,8 +81,8 @@ Per toglierlo: spegni **Avvia con Windows**, clic destro sull'icona → **Esci**
 - **Chiude quello che non serve**, se lo accendi: i programmi con una finestra aperta escono e tornano dopo la partita, anche quelli installati in futuro. Mai a forza: chi ha qualcosa da salvare, scarica o lavora resta aperto. I browser riaprono le schede di prima, tranne le finestre in incognito. Le finestre nere che compaiono durante le chiusure vengono nascoste: può restare un lampo.
 - **RAM:** libera quella che i programmi scelti da te tengono ferma.
 
-**Trova le prestazioni perse** (pagina Controllo PC: legge soltanto, decidi tu cosa cambiare)
-- **Consigli per il Pannello NVIDIA:** per ogni voce il valore di adesso, quello consigliato e il motivo. Scegli tu l'obiettivo: massimi FPS, equilibrato o qualità.
+**Trova le prestazioni perse** (pagina Controllo PC: niente cambia da solo, decidi tu)
+- **Consigli per il Pannello NVIDIA:** per ogni voce il valore di adesso, quello consigliato e il motivo. Scegli tu l'obiettivo: massimi FPS, equilibrato o qualità. **Applica** ti mostra cosa cambia, aspetta la conferma e salva i valori di prima; **Torna a prima** li rimette.
 - **Schermo:** frequenza bassa, limite di FPS dimenticato in RivaTuner o nel Pannello NVIDIA, G-Sync acceso ma saltato dal gioco, MPO spento.
 - **Dischi USB:** avvisa se il disco dei giochi si è scollegato o ha dato errori negli ultimi 7 giorni, anche quando avvii un gioco che sta lì sopra.
 - **Resto del PC:** RAM senza EXPO o XMP, Resizable BAR spento, scheda in uno slot lento, dischi pieni.
@@ -143,7 +143,7 @@ flowchart LR
 
 **Come evita problemi con gli anti-cheat.** Non apre e non modifica il processo del gioco: legge nome, percorso e tempi dagli elenchi di Windows. L'unica eccezione è un programma già frenato che poi si rivela un gioco: gli ridà ciò che gli aveva tolto. Non è una garanzia contro ogni anti-cheat, ma è la scelta più prudente.
 
-**Come legge le impostazioni NVIDIA.** Le chiede al driver, solo in lettura, e guarda quelle globali: se hai cambiato qualcosa per un singolo gioco, lì vale quello. Nel programma non c'è nessuna funzione che le scriva.
+**Come tratta le impostazioni NVIDIA.** Le chiede al driver e guarda quelle globali: se hai cambiato qualcosa per un singolo gioco, lì vale quello. Le scrive solo dopo «Applica» e la tua conferma, e solo quelle dell'elenco: mai il DLSS, mai i profili dei giochi, mai durante una partita. I valori di prima restano in `nvidia-prima.json` finché non premi «Torna a prima». Non serve essere amministratore.
 
 **Cosa non fa, di proposito.** Niente pulizia della memoria standby, timer di sistema, core assegnati al gioco, priorità alta al gioco o protezioni di Windows spente. Sono trucchi diffusi, ma senza una misura che ne mostri il vantaggio possono anche peggiorare le cose.
 

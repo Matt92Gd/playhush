@@ -6,6 +6,7 @@ $FileLog     = "$Dati\game-watch.log"
 $FilePartite = "$Dati\partite.csv"
 $FileStato   = "$Dati\in-gioco.flag"      # esiste = si sta giocando
 $FileMemorie = "$Dati\memoria-giochi.json"
+$FileNvidia  = "$Dati\nvidia-prima.json"     # valori NVIDIA da rimettere con «Torna a prima»
 $script:gioco = $null; $script:sopra = 0; $script:chiusoAlle = $null; $script:Pausa = $false; $script:Esci = $false; $script:Guasto = ''
 
 # ---------- Dati per la finestra ----------
@@ -109,6 +110,10 @@ function Esegui-Ordine($o) {
         'rileggi'   { Carica-Config; $script:Guasto = ''; Pubblica-Config }
         'nota'      { Scrivi-Nota $o.Voce $o.Valore; Scrivi 'Nota della partita salvata'; Pubblica-Partite }
         'controlli' { $Ponte.Controlli = ConvertTo-Json @(Controlli-PC) -Depth 3 -Compress }
+        'nvidia'    {
+            $esito = 'ok'; $testo = try { Cambia-Nvidia $o.Voce $o.Valore } catch { $esito = 'attenzione'; Scrivi "NVIDIA: $($_.Exception.Message)"; $_.Exception.Message }
+            $Ponte.Controlli = ConvertTo-Json (@(Controlli-PC) + [pscustomobject]@{ Nome = ''; Esito = $esito; Testo = "$testo"; Apri = ''; Obiettivo = 'esito' }) -Depth 3 -Compress
+        }
         'pausa'     {
             $script:Pausa = [bool]$o.Valore; Scrivi $(if ($script:Pausa) { 'Messa in pausa' } else { 'Pausa finita' })
             if ($script:Pausa) { if ($script:gioco) { Termina }; $script:chiusoAlle = $null; if (Test-Path -LiteralPath $FileStato) { $null = Ripristina } }

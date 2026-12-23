@@ -32,7 +32,7 @@ function Errore([scriptblock]$b, $testo) { try { & $b } catch { if ($_.Exception
 function Aspetta([scriptblock]$cond, $secondi, $cosa) { $f = (Get-Date).AddSeconds($secondi); while ((Get-Date) -lt $f) { if (& $cond) { return }; Start-Sleep -Milliseconds 300 }; throw "tempo scaduto: $cosa" }
 
 . "$qui\motore.ps1"
-$Dati = $tmp; $FileLog = "$tmp\log.txt"; $FilePartite = "$tmp\partite.csv"; $FileStato = "$tmp\in-gioco.flag"; $FileMemorie = "$tmp\memoria.json"; $Prova = ''
+$Dati = $tmp; $FileLog = "$tmp\log.txt"; $FilePartite = "$tmp\partite.csv"; $FileStato = "$tmp\in-gioco.flag"; $FileMemorie = "$tmp\memoria.json"; $FileNvidia = "$tmp\nvidia-prima.json"; $Prova = ''
 $Cfg = Config-Base; $script:Cartelle = Trova-CartelleGiochi
 if ($Parte -eq 'funzioni') { Add-Type -Path "$qui\src\Nvidia.cs" }
 Add-Type -Path "$qui\src\Chiusura.cs"
@@ -313,6 +313,25 @@ try {
         $r = @(Consigli-Nvidia (& $nvs $VSyncSi 138) 144); Uguale (& $v 'equilibrato' 'Frequenza fotogrammi massima').Esito 'ok'; Uguale (& $v 'equilibrato' 'Sincronizzazione verticale').Esito 'ok'
         $r = @(Consigli-Nvidia (& $nvs $VSyncSi 0) 144); Vero ((& $v 'equilibrato' 'Frequenza fotogrammi massima').Testo -like '*circa 138 FPS*') (& $v 'equilibrato' 'Frequenza fotogrammi massima').Testo
     }
+    Prova '«Applica» salva prima i valori, scrive solo il necessario e «Torna a prima» li rimette' {
+        & {
+            $script:gioco = $null; $script:finto = & $nvs $VSyncNo 0; $script:finto[$NvLatenza] = 1; $script:scritture = 0; $script:rifiuta = 0; $script:copiaPrima = $false
+            function Leggi-Nvidia { $script:finto.Clone() }; function Hz-Schermo { 144 }
+            function Scrivi-Nvidia($c, $x) { $script:copiaPrima = Test-Path $FileNvidia; if ($script:rifiuta) { return $script:rifiuta }; $script:scritture++; for ($i = 0; $i -lt @($c).Count; $i++) { if (@($x)[$i] -eq '') { $script:finto.Remove(@($c)[$i]) } else { $script:finto[@($c)[$i]] = [int]@($x)[$i] } }; 0 }
+            $foto = { @($script:finto.Keys | Sort-Object | ForEach-Object { "$_=$($script:finto[$_])" }) -join ' ' }; $inizio = & $foto
+            $firme = { param($o) (@(Consigli-Nvidia (Leggi-Nvidia) 144 | Where-Object { $_.Obiettivo -eq $o -and $_.Firma }).Firma) -join '|' }; $ritorno = { (@(Ritorno-Nvidia (Leggi-Nvidia)).Firma) -join '|' }
+            Vero (@(Consigli-Nvidia (Leggi-Nvidia) 144 | Where-Object { $_.Nome -like '*DLSS*' -and $_.Firma }).Count -eq 0) 'il DLSS non si tocca'
+            Errore { Cambia-Nvidia 'equilibrato' 'altro' } 'cambiate nel frattempo'; Uguale $script:scritture 0
+            $script:rifiuta = -137; Errore { Cambia-Nvidia 'equilibrato' (& $firme 'equilibrato') } 'codice -137'; Uguale (Test-Path $FileNvidia) $false 'copia rimasta dopo un rifiuto'; $script:rifiuta = 0
+            $t = Cambia-Nvidia 'equilibrato' (& $firme 'equilibrato'); Vero ($t -like 'Fatto: 3 voci cambiate*') $t; Vero $script:copiaPrima 'i valori di prima vanno salvati prima di scrivere'
+            Uguale $script:finto[$NvVSync] $VSyncSi; Uguale $script:finto[$NvLimite] 138; Uguale $script:finto[$NvLatenza] 0; Uguale (& $firme 'equilibrato') ''
+            # Un secondo obiettivo non fa dimenticare i valori di partenza, neanche di una voce che non c'era
+            [void](Cambia-Nvidia 'qualita' (& $firme 'qualita')); Uguale $script:finto[$NvTexture] -10; Vero ((@(Prima-Nvidia).nome) -contains 'Filtro texture, qualità') 'texture non salvata'
+            [void](Cambia-Nvidia 'fps' (& $firme 'fps')); $script:gioco = 'x'; Errore { Cambia-Nvidia 'indietro' (& $ritorno) } 'Chiudi prima il gioco'; $script:gioco = $null
+            $t = Cambia-Nvidia 'indietro' (& $ritorno); Vero ($t -like 'Fatto:*come prima*') $t; Uguale (& $foto) $inizio 'non è tornato com''era'; Uguale (Test-Path $FileNvidia) $false; Uguale @(Ritorno-Nvidia (Leggi-Nvidia)).Count 0
+        }
+        $script:gioco = $null
+    }
     Prova 'la lettura del driver non dà errori, con o senza scheda NVIDIA' { $n = Leggi-Nvidia; Vero ($null -eq $n -or $n -is [hashtable]) "$n" }
 
     'Fotogrammi e confronto'
@@ -437,7 +456,7 @@ try {
     Prova 'si compila con quello che c''è in Windows, con la versione giusta' { $r = & "$qui\compila.ps1" -Uscita $exe; Vero (Test-Path $exe) "$r"; Uguale (Get-Item $exe).VersionInfo.FileVersion "$Versione.0"; Vero ($r -notmatch 'warning') "$r" }
     Prova 'tutte le pagine si disegnano, tema scuro e chiaro' {
         foreach ($t in '', ' --chiaro') { $p = Start-Process $exe "--foto `"$tmp\foto`"$t" -PassThru -RedirectStandardError "$tmp\foto.txt"; if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'bloccato' }; Uguale (Get-Content "$tmp\foto.txt" -Raw) '' 'errori' }
-        Uguale @(Get-ChildItem "$tmp\foto\*.png" | Where-Object Length -gt 30000).Count 14
+        Uguale @(Get-ChildItem "$tmp\foto\*.png" | Where-Object Length -gt 30000).Count 16
     }
 
     }

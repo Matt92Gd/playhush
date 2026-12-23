@@ -1,5 +1,20 @@
 # Novità
 
+## 5.6.0
+
+**Faccia nuova, e i consigli NVIDIA adesso si possono applicare.**
+- **Applica:** in Controllo PC scegli Massimi FPS, Equilibrato o Qualità. Vedi cosa cambierebbe, prima e dopo, e non succede niente finché non confermi. Poi il programma rilegge il driver per controllare.
+- **Torna a prima:** i valori di partenza vengono salvati su disco prima della modifica e si rimettono con un pulsante, anche dopo un riavvio.
+- **Confini:** cambia solo le impostazioni globali dell'elenco, mai i profili dei singoli giochi, il DLSS o il suo modello. Mai mentre giochi, mai da solo.
+- **Icona nuova:** un controller che dorme. Vicino all'orologio ti dice lo stato: occhi aperti quando aspetta, chiusi e color rame mentre giochi, grigio se è in pausa.
+- **Icone del menu** disegnate apposta, nello stesso stile del controller.
+- **Panoramica più calma:** gli FPS sono il numero grande; scheda video, memoria, processore e RAM hanno un'onda sottile dell'ultimo minuto. Quando non giochi, accanto agli FPS vedi l'andamento delle ultime partite allo stesso gioco (ne servono almeno 3).
+- **Tutte le pagine** hanno linee sottili al posto dei riquadri e un solo colore d'accento, il rame. Tema chiaro e scuro seguono Windows come prima.
+- **Gli avvisi si notano di più:** ciò che va bene resta discreto, ciò che non va è in rosso.
+- **Titoli delle sezioni color rame**, per distinguere subito le categorie.
+
+Riconoscimento dei giochi, interventi e misure non cambiano.
+
 ## 5.4.0
 
 **Nome nuovo: PlayHush.** Quando giochi, il resto del PC fa silenzio.

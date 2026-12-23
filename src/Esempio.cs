@@ -15,8 +15,8 @@ namespace PlayHush
             FrenoNome = f > 110 ? "La scheda video" : "Il processore", FrenoTesto = f > 110 ? "È lei che decide gli FPS, com'è normale nei giochi pesanti. Per averne di più scegli un DLSS più veloce, per esempio da Qualità a Bilanciato." : "La scheda video aspetta, quindi abbassare DLSS o risoluzione aiuta poco. Riduci folla, traffico e distanza visiva. Se gli FPS restano sempre sullo stesso numero, è invece un limite dentro il gioco.",
             Dettaglio = "FPS: " + f + " in media, " + l + " nell'1% più lento\nScatti: " + s.ToString(System.Globalization.CultureInfo.GetCultureInfo("it-IT")) + " al minuto, il fotogramma peggiore è durato 31 ms\nScheda video: occupata al 97%, 198 W in media su 220, massimo " + c + " °C\nMemoria: video fino a 7,9 GB, RAM libera scesa a 9,4 GB",
             Nota = min == 89 ? "Ombre da Alte a Medie" : "", PrimaDopo = min == 89 ? "«Ombre da Alte a Medie»: differenza troppo piccola per dire che serve. FPS da 139 a 141, 1% più lento da 104 a 104." : "" }; }
-        static object Controllo(string n, string t, string e = "ok", string a = "", string o = "") { return new { Nome = n, Testo = t, Esito = e, Apri = a, Obiettivo = o }; }
-        static object Consiglio(string n, string t, string e = "ok") { return Controllo(n, t, e, "", "equilibrato"); }
+        static object Controllo(string n, string t, string e = "ok", string a = "", string o = "", string ora = "", string dopo = "") { return new { Nome = n, Testo = t, Esito = e, Apri = a, Obiettivo = o, Ora = ora, Dopo = dopo, Firma = dopo == "" ? "" : "1:0:1" }; }
+        static object Consiglio(string n, string t, string e = "ok", string ora = "", string dopo = "") { return Controllo(n, t, e, "", "equilibrato", ora, dopo); }
 
         public static void Riempi(Ponte p)
         {
@@ -39,7 +39,8 @@ namespace PlayHush
                 Controllo("Frequenza dello schermo", "È a 60 Hz ma può arrivare a 144: stai perdendo fluidità.", "attenzione", "ms-settings:display-advanced"), Controllo("Potenza della scheda video", "Limite 220 W, valore di fabbrica 220 W."), Controllo("Profilo di MSI Afterburner", "Profilo 1 attivo e verificato."),
                 Controllo("Collegamento PCIe", "La scheda usa tutte le 16 linee."), Controllo("Resizable BAR", "Attivo: il processore vede tutta la memoria video."), Controllo("Memoria RAM", "2 moduli a 6000 MT/s."), Controllo("Modalità gioco di Windows", "Accesa."), Controllo("Spazio sui dischi", "Nessun disco quasi pieno."),
                 Controllo("Dischi USB con giochi", "Disco di esempio (X:) si è scollegato 2 volte negli ultimi 7 giorni, l'ultima volta il 09/01 alle 21:14. Se non l'hai staccato tu, prova un'altra porta USB e un altro cavo: un gioco installato qui può bloccarsi.", "attenzione"),
-                Consiglio("Sincronizzazione verticale", "Ora: disattivata. Consigliato: attivata qui e spenta nei giochi.\nInsieme a G-Sync toglie le righe orizzontali anche quando gli FPS oscillano.", "info"),
+                Consiglio("Sincronizzazione verticale", "Ora: disattivata. Consigliato: attivata qui e spenta nei giochi.\nInsieme a G-Sync toglie le righe orizzontali anche quando gli FPS oscillano.", "info", "disattivata", "attivata"),
+                Consiglio("Modalità bassa latenza", "Ora: attivata. Consigliato: disattivata.\nSe il gioco ha NVIDIA Reflex usa quello, che lavora meglio. Senza Reflex puoi provarla nel singolo gioco.", "info", "attivata", "disattivata"),
                 Consiglio("Frequenza fotogrammi massima", "Ora: 138 FPS. Va bene così.\nPoco sotto i 144 Hz dello schermo, così G-Sync lavora sempre. Se lo schermo sfarfalla nelle scene scure, conta che gli FPS restino costanti."),
                 Consiglio("Gestione dell'alimentazione", "Ora: normale. Va bene così.\nLa scheda sale da sola quando serve. «Prestazioni massime» consuma di più anche a riposo."),
                 Consiglio("DLSS nei giochi", "Ora: lo scegli nel gioco. Consigliato: Qualità, poi Bilanciato se gli FPS non bastano.\nÈ la voce che cambia di più gli FPS: si sceglie nel menu grafico di ogni gioco.", "info") });

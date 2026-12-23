@@ -72,16 +72,44 @@ namespace PlayHush
         public static readonly DependencyProperty ColoreProperty = DependencyProperty.Register("Colore", typeof(Brush), typeof(Grafico), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
         public double[] Punti { get { return (double[])GetValue(PuntiProperty); } set { SetValue(PuntiProperty, value); } }
         public Brush Colore { get { return (Brush)GetValue(ColoreProperty); } set { SetValue(ColoreProperty, value); } }
+        public bool Intero { get; set; }   // i punti occupano tutta la larghezza, invece di un minuto di letture
+        static readonly Brush Sfuma = Sfumatura();   // sotto la linea il colore svanisce verso il basso
+        static Brush Sfumatura() { var b = new LinearGradientBrush(Color.FromArgb(62, 0, 0, 0), Color.FromArgb(0, 0, 0, 0), 90); b.Freeze(); return b; }
         protected override void OnRender(DrawingContext d)
         {
             var p = Punti; if (p == null || p.Length < 2 || Colore == null) return;
-            double w = ActualWidth, h = ActualHeight, passo = w / 59, x0 = w - passo * (p.Length - 1);
+            double w = ActualWidth, h = ActualHeight, passo = w / (Intero ? p.Length - 1 : 59), x0 = w - passo * (p.Length - 1);
             Func<int, Point> dove = i => new Point(x0 + i * passo, h - 2 - Math.Max(0, Math.Min(100, p[i])) / 100 * (h - 5));
             var linea = new StreamGeometry(); using (var c = linea.Open()) { c.BeginFigure(dove(0), false, false); for (int i = 1; i < p.Length; i++) c.LineTo(dove(i), true, true); }
             var area = new StreamGeometry(); using (var c = area.Open()) { c.BeginFigure(new Point(x0, h), true, true); for (int i = 0; i < p.Length; i++) c.LineTo(dove(i), false, false); c.LineTo(new Point(w, h), false, false); }
-            d.PushClip(new RectangleGeometry(new Rect(0, 0, w, h), 9, 9));
-            d.PushOpacity(.14); d.DrawGeometry(Colore, null, area); d.Pop();
-            d.DrawGeometry(null, new Pen(Colore, 1.6) { LineJoin = PenLineJoin.Round }, linea); d.Pop();
+            d.PushOpacityMask(Sfuma); d.DrawGeometry(Colore, null, area); d.Pop();
+            d.DrawGeometry(null, new Pen(Colore, 1.4) { LineJoin = PenLineJoin.Round }, linea);
+        }
+    }
+
+    // Icone del menu, nello stile del marchio: forme piene e arrotondate, con i dettagli scavati nel colore dello sfondo
+    public class Segno : FrameworkElement
+    {
+        class Forma { public Geometry Pieno, Scavo; public double Bordo, Largo; public Forma(string p, double b, string s, double l) { Pieno = Geometry.Parse(p); Pieno.Freeze(); Scavo = Geometry.Parse(s); Scavo.Freeze(); Bordo = b; Largo = l; } }
+        static readonly Dictionary<string, Forma> Forme = new Dictionary<string, Forma> {
+            { "Panoramica", new Forma("M5,11.2 L12,5 L19,11.2 V19 H5 Z", 2.4, "M12,21 V15.8", 3.2) },
+            { "Partite", new Forma("M7,6 H17 C20,6 21.2,8.5 21.8,12.3 C22.5,16 21.6,18.2 19.8,18.2 C17.9,18.2 17,15.2 15,15.2 H9 C7,15.2 6.1,18.2 4.2,18.2 C2.4,18.2 1.5,16 2.2,12.3 C2.8,8.5 4,6 7,6 Z", .6, "M6.2,9.8 Q8,12.2 9.8,9.8 M14.2,9.8 Q16,12.2 17.8,9.8", 1.7) },
+            { "Programmi", new Forma("M4.5,5.5 h1 v1 h-1 Z M4.5,11.5 h1 v1 h-1 Z M4.5,17.5 h1 v1 h-1 Z M11,6 H20 M11,12 H20 M11,18 H20", 3.2, "", 0) },
+            { "ControlloPC", new Forma("M5,5 H19 V19 H5 Z", 3, "M5.6,12.4 H8.6 L10.6,8.6 L13.4,15.8 L15.3,12.4 H18.4", 1.8) },
+            { "Impostazioni", new Forma("M12,6.5 A5.5,5.5 0 1 1 11.99,6.5 Z M12,4 V20 M4,12 H20 M6.4,6.4 L17.6,17.6 M17.6,6.4 L6.4,17.6", 3.4, "M12,12 h.01", 5.6) },
+            { "Registro", new Forma("M6.2,4.2 H13.6 L17.8,8.4 V19.8 H6.2 Z", 2.4, "M9,12 H15 M9,16 H13", 1.8) } };
+        public static readonly DependencyProperty NomeProperty = DependencyProperty.Register("Nome", typeof(object), typeof(Segno), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+        public static readonly DependencyProperty ColoreProperty = DependencyProperty.Register("Colore", typeof(Brush), typeof(Segno), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+        public static readonly DependencyProperty SfondoProperty = DependencyProperty.Register("Sfondo", typeof(Brush), typeof(Segno), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+        public object Nome { get { return GetValue(NomeProperty); } set { SetValue(NomeProperty, value); } }
+        public Brush Colore { get { return (Brush)GetValue(ColoreProperty); } set { SetValue(ColoreProperty, value); } }
+        public Brush Sfondo { get { return (Brush)GetValue(SfondoProperty); } set { SetValue(SfondoProperty, value); } }
+        static Pen Penna(Brush b, double l) { return new Pen(b, l) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }; }
+        protected override void OnRender(DrawingContext d)
+        {
+            Forma f; if (Colore == null || !Forme.TryGetValue(Convert.ToString(Nome), out f)) return;
+            d.PushTransform(new ScaleTransform(ActualWidth / 24, ActualHeight / 24));
+            d.DrawGeometry(Colore, Penna(Colore, f.Bordo), f.Pieno); if (f.Largo > 0) d.DrawGeometry(null, Penna(Sfondo, f.Largo), f.Scavo); d.Pop();
         }
     }
 
@@ -110,10 +138,10 @@ namespace PlayHush
             ponte = p; opz = o;
             w = (Window)XamlReader.Parse(Programma.Risorsa("Finestra.xaml")); w.DataContext = v;
             Tema();
-            w.Icon = Immagine(64, Icona.Pronta); Trova<Image>("Logo").Source = w.Icon;
+            w.Icon = Immagine(64, Umore.Marchio); Trova<Image>("Logo").Source = w.Icon;
             Trova<ItemsControl>("Tessere").ItemsSource = tessere; Trova<ItemsControl>("ElencoProgrammi").ItemsSource = programmi;
             var ver = Assembly.GetExecutingAssembly().GetName().Version; v["versione"] = "Versione " + ver.ToString(3);
-            v["testoControlla"] = "Controlla"; v["vediNvidia"] = Visibility.Collapsed; v["puoControllare"] = true; v["esitoControlli"] = "Premi Controlla per iniziare"; v["fps"] = "–"; v["low1"] = "–";
+            v["testoControlla"] = "Controlla"; v["vediNvidia"] = v["vediApplica"] = v["vediIndietro"] = v["vediConferma"] = Visibility.Collapsed; v["puoControllare"] = true; v["esitoControlli"] = "Premi Controlla per iniziare"; v["fps"] = "–"; v["low1"] = "–";
             w.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(Premuto));
             w.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(Selezionato)); w.AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler(Selezionato));
             w.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler(Scelto));
@@ -153,7 +181,7 @@ namespace PlayHush
         void CreaVassoio()
         {
             int lato = Math.Max(16, WF.SystemInformation.SmallIconSize.Width);
-            foreach (var c in new[] { new { n = "pronto", c = Icona.Pronta }, new { n = "gioco", c = Icona.InGioco }, new { n = "fermo", c = Icona.Ferma } })
+            foreach (var c in new[] { new { n = "pronto", c = Umore.Pronto }, new { n = "gioco", c = Umore.InGioco }, new { n = "fermo", c = Umore.Fermo } })
                 icone[c.n] = new System.Drawing.Icon(new MemoryStream(Icona.Ico(c.c, lato)));
             var m = new WF.ContextMenuStrip();
             voceStato = new WF.ToolStripMenuItem("Avvio in corso") { Enabled = false }; m.Items.Add(voceStato); m.Items.Add(new WF.ToolStripSeparator());
@@ -173,18 +201,16 @@ namespace PlayHush
             object chiaro = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 0);
             scuro = opz.Demo ? !opz.Chiaro : !(chiaro is int && (int)chiaro == 1);
             var c = scuro
-                ? new[] { "Fondo", "#0E1013", "Piano", "#171A1F", "Rialzo", "#23272E", "Bordo", "#2A2F37", "Testo", "#F1F3F6", "Tenue", "#9BA4B1", "Accento", "#2FC58F", "SuAccento", "#06251A", "Avviso", "#F5A64A", "Gioco", "#FF8A4C" }
-                : new[] { "Fondo", "#F3F4F6", "Piano", "#FFFFFF", "Rialzo", "#E9ECF0", "Bordo", "#DDE1E7", "Testo", "#14171C", "Tenue", "#5A6370", "Accento", "#0B7F5A", "SuAccento", "#FFFFFF", "Avviso", "#B45309", "Gioco", "#C2410C" };
+                ? new[] { "Fondo", "#101116", "Piano", "#17181E", "Rialzo", "#22232B", "Bordo", "#2B2C33", "Testo", "#F1EBDF", "Tenue", "#A5A199", "Accento", "#E8A36B", "SuAccento", "#2A1608", "Avviso", "#F2857A" }
+                : new[] { "Fondo", "#F8F5EF", "Piano", "#FFFFFF", "Rialzo", "#EDE8DE", "Bordo", "#DFD8CB", "Testo", "#1B1A1F", "Tenue", "#686259", "Accento", "#96501F", "SuAccento", "#FFFFFF", "Avviso", "#B3382C" };
             for (int i = 0; i < c.Length; i += 2) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(c[i + 1])); b.Freeze(); w.Resources[c[i]] = b; }
             statoVisto = null;
         }
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int l);
         void ColoreBarra() { var h = new WindowInteropHelper(w).Handle; if (h == IntPtr.Zero) return; int s = scuro ? 1 : 0; DwmSetWindowAttribute(h, 20, ref s, 4); }
         Brush Pennello(string nome) { return (Brush)w.Resources[nome]; }
-        Brush Velo(string nome) { var c = ((SolidColorBrush)Pennello(nome)).Color; var p = ((SolidColorBrush)Pennello("Piano")).Color; var b = new SolidColorBrush(Color.FromRgb(Mischia(c.R, p.R), Mischia(c.G, p.G), Mischia(c.B, p.B))); b.Freeze(); return b; }
-        static byte Mischia(byte a, byte b) { return (byte)(a * .12 + b * .88); }
         static Visibility Vedi(bool si) { return si ? Visibility.Visible : Visibility.Collapsed; }
-        static ImageSource Immagine(int lato, System.Drawing.Color c)
+        static ImageSource Immagine(int lato, Umore c)
         {
             using (var b = Icona.Disegna(lato, c)) using (var m = new MemoryStream())
             { b.Save(m, System.Drawing.Imaging.ImageFormat.Png); m.Position = 0; var i = new BitmapImage(); i.BeginInit(); i.CacheOption = BitmapCacheOption.OnLoad; i.StreamSource = m; i.EndInit(); i.Freeze(); return i; }
@@ -241,23 +267,24 @@ namespace PlayHush
         void Panoramica(bool nuovo)
         {
             string f = Testo(stato, "fase"); bool gioca = f == "gioco", osserva = Testo(stato, "modoPartita") == "osserva";
-            string colore = gioca ? "Gioco" : f == "pausa" || f == "" ? "Tenue" : f == "errore" ? "Avviso" : "Accento";
-            v["coloreStato"] = Pennello(colore); v["sfondoStato"] = colore == "Tenue" ? Pennello("Piano") : (nuovo || v["sfondoStato"] == null ? Velo(colore) : v["sfondoStato"]);
-            v["etichetta"] = gioca ? (osserva ? "Osservo senza intervenire" : "Precedenza al gioco attiva") : f == "pausa" ? "In pausa" : f == "attesa" ? "Partita finita" : f == "errore" ? "Serve una correzione" : f == "" ? "Avvio in corso" : "Attivo in background";
+            v["coloreStato"] = Pennello(gioca ? "Accento" : f == "errore" ? "Avviso" : "Tenue");
+            DateTime inizio; string durata = "";
+            if (gioca && DateTime.TryParse(Testo(stato, "inizio"), CultureInfo.InvariantCulture, DateTimeStyles.None, out inizio)) { var t = DateTime.Now - inizio; durata = t.TotalMinutes < 1 ? " da adesso" : " da " + (t.TotalHours >= 1 ? (int)t.TotalHours + " h " + t.Minutes + " min" : (int)t.TotalMinutes + " min"); }
+            v["etichetta"] = gioca ? (osserva ? "Osservo senza intervenire" : "Silenzio attivo") + durata : f == "pausa" ? "In pausa" : f == "attesa" ? "Partita finita" : f == "errore" ? "Serve una correzione" : f == "" ? "Avvio in corso" : "Attivo in background";
             v["titolo"] = gioca ? Testo(stato, "titolo") : f == "pausa" ? "Non sto intervenendo" : f == "attesa" ? "Rimetto tutto com'era" : f == "errore" ? "Impostazioni non valide" : f == "" ? "Un momento…" : "Pronto a giocare";
-            DateTime inizio; string sotto = "Avvia un gioco: lo riconosco da solo e gli lascio il PC.";
-            if (gioca && DateTime.TryParse(Testo(stato, "inizio"), CultureInfo.InvariantCulture, DateTimeStyles.None, out inizio)) { var t = DateTime.Now - inizio; sotto = t.TotalMinutes < 1 ? "Partita iniziata adesso" : "In gioco da " + (t.TotalHours >= 1 ? (int)t.TotalHours + " h " + t.Minutes + " min" : (int)t.TotalMinutes + " min"); }
-            else if (f == "pausa") sotto = "I giochi non vengono riconosciuti finché non riprendi.";
+            string sotto = "Avvia un gioco: lo riconosco da solo e gli lascio il PC.";
+            if (f == "pausa") sotto = "I giochi non vengono riconosciuti finché non riprendi.";
             else if (f == "attesa") sotto = "Aspetto un momento, nel caso riapri il gioco.";
             else if (f == "errore") sotto = Testo(stato, "guasto");
-            v["sotto"] = sotto;
+            v["sotto"] = gioca ? "" : sotto; v["vediSotto"] = Vedi(!gioca);
             v["vediNonGioco"] = Vedi(gioca); v["vediGuasto"] = Vedi(f == "errore"); v["vediPausa"] = Vedi(f != "errore" && f != ""); v["testoPausa"] = f == "pausa" ? "Riprendi" : "Pausa";
-            v["modo"] = NomeModo(Testo(stato, "modo"));
+            v["modo"] = NomeModo(Testo(stato, "modo")); v["puoNvidia"] = !gioca || opz.Demo;
             if (gioca)
             {
                 string fps = Numero(Testo(stato, "fps"), 0); v["fps"] = fps == "" ? "–" : fps; string low = Numero(Testo(stato, "low1"), 0); v["low1"] = low == "" ? "–" : low;
                 v["notaFps"] = !Acceso(stato, "presentMon") ? "PresentMon non trovato: gli FPS non si possono misurare." : fps == "" ? "La prima misura arriva dopo un paio di minuti." : "Ultimo campione di un minuto. Si ripete ogni cinque.";
             }
+            v["vediFps"] = Vedi(gioca || (string)v["fps"] != "–"); v["vediOnda"] = Vedi(!gioca && onda != null);
             if (nuovo) Interventi(gioca, osserva);
         }
         static string NomeModo(string m) { return m == "osserva" ? "Osserva: misura e basta" : m == "alterna" ? "Alterna: una partita sì e una no" : "Attiva: interviene a ogni partita"; }
@@ -324,6 +351,16 @@ namespace PlayHush
             var nota = Trova<TextBox>("NotaPartita"); notaSalvata = nota.Text.Trim(); partitaScelta = partitaMostrata;
             ponte.Invia("nota", partitaMostrata.Substring("partita:".Length), notaSalvata);
         }
+        double[] onda;
+        // FPS medi delle ultime partite allo stesso gioco. L'altezza copre almeno il 30% della media: due FPS di differenza non devono sembrare un crollo.
+        void LeggiOnda(List<Dictionary<string, object>> tutte)
+        {
+            onda = null; var u = tutte.FirstOrDefault(x => Testo(x, "FpsMedi") != "–"); if (u == null) return;
+            var f = tutte.Where(x => Testo(x, "Titolo") == Testo(u, "Titolo") && Testo(x, "FpsMedi") != "–").Take(12).Select(x => double.Parse(Testo(x, "FpsMedi"), It)).Reverse().ToArray(); if (f.Length < 3) return;
+            double min = f.Min(), max = f.Max(), campo = Math.Max(max - min, f.Average() * .3), centro = (min + max) / 2;
+            onda = f.Select(x => 55 + (x - centro) / campo * 80).ToArray(); v["onda"] = onda;
+            v["notaOnda"] = "FPS medi, ultime " + f.Length + " partite a " + Testo(u, "Titolo") + ": da " + min.ToString("0", It) + " a " + max.ToString("0", It);
+        }
         void LeggiPartite()
         {
             var d = js.Deserialize<Dictionary<string, object>>(partiteViste); var tutte = Righe(Voce(d, "righe")); tutte.Reverse();
@@ -343,7 +380,7 @@ namespace PlayHush
                 foreach (var k in new[] { "Con", "Senza" }) { string n = Numero(Testo(r, k), 0); r[k] = n == "" ? "–" : n + " FPS"; }
                 string e = Testo(r, "Esito"); if (e != "") r["Esito"] = char.ToUpper(e[0]) + e.Substring(1);
             }
-            cronologia = tutte; MostraPartita(); Trova<ItemsControl>("Cronologia").ItemsSource = tutte; Trova<ItemsControl>("Confronto").ItemsSource = conf;
+            cronologia = tutte; LeggiOnda(tutte); MostraPartita(); Trova<ItemsControl>("Cronologia").ItemsSource = tutte; Trova<ItemsControl>("Confronto").ItemsSource = conf;
             v["vediVuotoPartite"] = Vedi(tutte.Count == 0); v["vediPartite"] = Vedi(tutte.Count > 0); v["vediVuotoConfronto"] = Vedi(conf.Count == 0);
             v["vuotoConfronto"] = "Il confronto usa l'1% di fotogrammi più lenti, quello che senti come scatti. Servono almeno 3 partite con gli interventi e 3 senza, per ogni gioco.";
             if (Testo(stato, "fase") != "gioco")
@@ -361,6 +398,37 @@ namespace PlayHush
             Trova<ItemsControl>("ElencoControlli").ItemsSource = r; v["puoControllare"] = true; v["testoControlla"] = "Ricontrolla"; v["esitoControlli"] = n == 0 ? "Tutto a posto" : n == 1 ? "Una cosa da sistemare" : n + " cose da sistemare";
             string scelto = Testo(config, "cfg.obiettivo"); var nv = elenco.OfType<Dictionary<string, object>>().Where(x => Testo(x, "Obiettivo") != "" && Testo(x, "Obiettivo") == scelto).Select(x => new RigaEsito { Nome = Testo(x, "Nome"), Testo = Testo(x, "Testo"), Esito = Testo(x, "Esito") }).ToList();
             Trova<ItemsControl>("ElencoNvidia").ItemsSource = nv; v["vediNvidia"] = Vedi(nv.Count > 0);
+            MostraNvidia(elenco.OfType<Dictionary<string, object>>().ToList(), scelto);
+        }
+
+        // ---------- Applicare i consigli NVIDIA: prima si vede cosa cambia, poi si conferma ----------
+
+        List<Dictionary<string, object>> daApplicare = new List<Dictionary<string, object>>(), daRimettere = new List<Dictionary<string, object>>(); string obiettivoVisto, esitoVecchio, inConferma;
+        static string QuanteVoci(int n, string una, string tante) { return n == 1 ? una : tante.Replace("#", n.ToString()); }
+        string NomeObiettivo { get { return obiettivoVisto == "fps" ? "Massimi FPS" : obiettivoVisto == "qualita" ? "Qualità" : "Equilibrato"; } }
+        void MostraNvidia(List<Dictionary<string, object>> tutti, string scelto)
+        {
+            if (scelto != obiettivoVisto) { if (obiettivoVisto != null) esitoVecchio = controlliVisti; obiettivoVisto = scelto; }
+            daApplicare = tutti.Where(x => Testo(x, "Obiettivo") == scelto && Testo(x, "Firma") != "").ToList(); daRimettere = tutti.Where(x => Testo(x, "Obiettivo") == "indietro").ToList();
+            var fatto = controlliVisti == esitoVecchio ? null : tutti.FirstOrDefault(x => Testo(x, "Obiettivo") == "esito");
+            v["notaNvidia"] = fatto != null ? Testo(fatto, "Testo") : daApplicare.Count == 0 ? "Le voci che posso cambiare per «" + NomeObiettivo + "» sono già a posto." : QuanteVoci(daApplicare.Count, "Per «" + NomeObiettivo + "» c'è una voce che posso cambiare io.", "Per «" + NomeObiettivo + "» ci sono # voci che posso cambiare io.");
+            v["vediApplica"] = Vedi(daApplicare.Count > 0); v["vediIndietro"] = Vedi(daRimettere.Count > 0); ChiudiConferma();
+        }
+        void ApriConferma(string cosa)
+        {
+            var l = cosa == "indietro" ? daRimettere : daApplicare; if (l.Count == 0) return;
+            inConferma = cosa; v["titoloConferma"] = cosa == "indietro" ? "Torno alle impostazioni di prima?" : QuanteVoci(l.Count, "Cambio questa voce?", "Cambio queste # voci?");
+            Trova<ItemsControl>("ElencoCambi").ItemsSource = l.Select(x => new { Nome = Testo(x, "Nome"), Ora = Testo(x, "Ora"), Dopo = Testo(x, "Dopo") }).ToList();
+            v["notaConferma"] = "Vale per tutti i giochi senza un'impostazione propria. " + (cosa == "indietro" ? "" : "I valori di adesso restano salvati per tornare indietro. ") + "Il DLSS non lo tocco.";
+            v["vediConferma"] = Visibility.Visible; v.Mostra(); w.UpdateLayout(); Trova<Border>("Conferma").BringIntoView();
+        }
+        void ChiudiConferma() { inConferma = null; v["vediConferma"] = Visibility.Collapsed; }
+        void ConfermaNvidia()
+        {
+            if (inConferma == null) return;
+            string cosa = inConferma, firme = string.Join("|", (cosa == "indietro" ? daRimettere : daApplicare).Select(x => Testo(x, "Firma")));
+            ChiudiConferma(); v["vediApplica"] = v["vediIndietro"] = Visibility.Collapsed; v["notaNvidia"] = "Un momento…"; v.Mostra();
+            controlliVisti = null; ponte.Controlli = ""; ponte.Invia("nvidia", cosa == "indietro" ? cosa : obiettivoVisto, firme);
         }
         void LeggiRegistro()
         {
@@ -492,6 +560,10 @@ namespace PlayHush
                 case "ordine:nonGioco": ponte.Invia("nonGioco"); break;
                 case "ordine:rileggi": ponte.Invia("rileggi"); break;
                 case "ordine:controlli": v["puoControllare"] = false; v["testoControlla"] = "Controllo…"; v["esitoControlli"] = "Controllo in corso"; v.Mostra(); controlliVisti = null; ponte.Controlli = ""; ponte.Invia("controlli"); break;
+                case "nvidia:applica": ApriConferma("applica"); break;
+                case "nvidia:indietro": ApriConferma("indietro"); break;
+                case "nvidia:annulla": ChiudiConferma(); v.Mostra(); break;
+                case "nvidia:conferma": ConfermaNvidia(); break;
                 case "ordine:apriConfig": ApriTesto("config.json", "{\r\n}\r\n"); break;
                 case "ordine:apriRegistro": ApriTesto("game-watch.log", null); break;
                 case "ordine:apriPartite": if (File.Exists(Path.Combine(opz.Dati, "partite.csv"))) Apri(Path.Combine(opz.Dati, "partite.csv")); else ApriTesto("partite.csv", null); break;
@@ -565,7 +637,7 @@ namespace PlayHush
                 VaiA(p); var fine = DateTime.UtcNow.AddMilliseconds(p == "Programmi" ? 1500 : 250);
                 while (DateTime.UtcNow < fine) { w.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle); Thread.Sleep(20); }
                 w.UpdateLayout(); Scatta(p.ToLowerInvariant());
-                if (p == "ControlloPC") { Trova<ScrollViewer>(p).ScrollToEnd(); w.UpdateLayout(); w.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle); Scatta("consigli"); }
+                if (p == "ControlloPC") { Trova<ScrollViewer>(p).ScrollToEnd(); w.UpdateLayout(); w.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle); Scatta("consigli"); ApriConferma("applica"); Trova<ScrollViewer>(p).ScrollToEnd(); w.UpdateLayout(); w.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle); Scatta("conferma"); }
             }
             uscita = true; Application.Current.Shutdown();
         }
