@@ -481,6 +481,13 @@ try {
             }
         } finally { $script:PresentMon = $pmPrima; $script:UltimaChiusura = [datetime]::MinValue }
     }
+    Prova 'dopo Docker la macchina virtuale di WSL si spegne subito, solo se non la usa nessuno' {
+        $script:fatti = @(); $script:elenchi = @(); $script:esito = 0
+        function Comando($file, $argomenti, $secondi) { $script:fatti += $argomenti; $script:Codice = $script:esito; if ($argomenti -like '--list*') { $n = @($script:fatti | Where-Object { $_ -like '--list*' }).Count; $script:elenchi[[math]::Min($n, $script:elenchi.Count) - 1] | Where-Object { $_ } } }
+        $script:elenchi = @('docker-desktop', $null); Spegni-Wsl 0; Uguale ($script:fatti -join ',') '--list --running --quiet,--list --running --quiet,--shutdown' 'aspetta Docker'
+        $script:fatti = @(); $script:elenchi = @('Ubuntu', 'Ubuntu'); Spegni-Wsl 0; Vero ($script:fatti -notcontains '--shutdown') 'ha spento una distribuzione in uso'
+        $script:fatti = @(); $script:elenchi = @($null, $null); $script:esito = 1; Spegni-Wsl 0; Vero ($script:fatti -notcontains '--shutdown') 'ha spento senza sapere chi la usa'
+    }
     Prova 'il carico della scheda viene da Windows, senza bloccare il gioco' {
         Uguale (Carico-Scheda @()) ''; Uguale (Carico-Scheda @(54, 58)) 56; Uguale (Carico-Scheda @(93.5, 94)) 100; $v = Carico-Scheda @(89.2); Vero ($v -gt 92 -and $v -lt 95) $v
         Vero ([IO.File]::ReadAllText("$qui\motore.ps1") -match '--no_console_stats --no_track_gpu') 'PresentMon misura di nuovo la scheda: ogni avvio fa uno scatto'

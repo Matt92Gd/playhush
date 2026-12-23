@@ -667,10 +667,19 @@ function Altri-Programmi($g, $foto) {
     }
 }
 
+# Chiuso Docker, la macchina virtuale di WSL resta accesa a vuoto e Windows la spegne dopo circa 50 secondi, a partita iniziata:
+# quello spegnimento blocca il gioco per circa 100 ms. Meglio subito, durante il caricamento, e solo se non la usa nessun altro.
+function Spegni-Wsl($attesa = 1) {
+    for ($i = 0; $i -lt 6; $i++) {
+        $accese = @(Comando 'wsl' '--list --running --quiet' 10); if ($Codice -ne 0) { return }
+        if (-not $accese.Count) { $null = Comando 'wsl' '--shutdown' 30; return }
+        Start-Sleep $attesa   # quella di Docker ci mette un attimo a fermarsi
+    }
+}
 function Chiudi-Uno($nome, $principali) {
     $id = @($principali.Id); $vivi = { @(Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object ProcessName -eq $nome) }
     $aspetta = { param($s) $fine = (Get-Date).AddSeconds($s); while ((Get-Date) -lt $fine -and (& $vivi)) { Start-Sleep -Milliseconds 250 } }
-    if ($nome -eq 'Docker Desktop') { $null = Comando 'docker' 'desktop stop --timeout 60' 75; & $aspetta 10; return -not (& $vivi) }
+    if ($nome -eq 'Docker Desktop') { $null = Comando 'docker' 'desktop stop --timeout 60' 75; & $aspetta 10; $uscito = -not (& $vivi); if ($uscito) { Spegni-Wsl }; return $uscito }
     # Con la X un browser dimentica le finestre chiuse prima dell'ultima: gli si chiede di uscire tutto insieme
     if ($nome -notin $Browser) { foreach ($x in $id) { [PlayHush.Chiusura]::ConLaX($x) }; & $aspetta 8 }
     # Nessuna finestra rimasta: non c'è una domanda in sospeso, si è solo nascosto vicino all'orologio
