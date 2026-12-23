@@ -481,6 +481,20 @@ try {
             }
         } finally { $script:PresentMon = $pmPrima; $script:UltimaChiusura = [datetime]::MinValue }
     }
+    Prova 'si accorge subito di un gioco che parte, e chiede il percorso una volta sola per nome' {
+        $script:Visti = $null; $script:NonGioco = @{}; $script:chiesti = 0; $cartelle = $script:Cartelle; $script:Cartelle = @('C:\Giochi\*'); $vecchie = $Cfg.escludi
+        $script:aperti = @([pscustomobject]@{ Id = 1; ProcessName = 'vecchio' })
+        function Get-Process { $script:aperti }
+        function Get-CimInstance($classe, $Filter, $Property, $ErrorAction) { $script:chiesti++; [pscustomobject]@{ ExecutablePath = $(if ($Filter -match '=(2|4|5)$') { 'C:\Giochi\Uno\g.exe' } else { 'C:\Altro\a.exe' }) } }
+        try {
+            Uguale (Sta-Partendo) $false 'primo giro'; Uguale $script:chiesti 0 'primo giro senza domande'
+            $script:aperti += [pscustomobject]@{ Id = 2; ProcessName = 'gioco' }; Uguale (Sta-Partendo) $true 'gioco nuovo'; Uguale (Sta-Partendo) $false 'gioco già visto'
+            $script:aperti += [pscustomobject]@{ Id = 3; ProcessName = 'altro' }; Uguale (Sta-Partendo) $false 'altro programma'; Uguale $script:chiesti 2 'domande'
+            $script:aperti += [pscustomobject]@{ Id = 6; ProcessName = 'altro' }; Uguale (Sta-Partendo) $false 'altro programma, seconda volta'; Uguale $script:chiesti 2 'nome già noto'
+            $script:aperti += [pscustomobject]@{ Id = 4; ProcessName = 'gioco' }; Uguale (Sta-Partendo) $true 'gioco riaperto'
+            $Cfg.escludi = @('escluso'); $script:aperti += [pscustomobject]@{ Id = 5; ProcessName = 'escluso' }; Uguale (Sta-Partendo) $false 'programma escluso'
+        } finally { $Cfg.escludi = $vecchie; $script:Cartelle = $cartelle; $script:Visti = $null; $script:NonGioco = @{} }
+    }
     Prova 'dopo Docker la macchina virtuale di WSL si spegne subito, solo se non la usa nessuno' {
         $script:fatti = @(); $script:elenchi = @(); $script:esito = 0
         function Comando($file, $argomenti, $secondi) { $script:fatti += $argomenti; $script:Codice = $script:esito; if ($argomenti -like '--list*') { $n = @($script:fatti | Where-Object { $_ -like '--list*' }).Count; $script:elenchi[[math]::Min($n, $script:elenchi.Count) - 1] | Where-Object { $_ } } }

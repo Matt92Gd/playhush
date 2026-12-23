@@ -34,6 +34,7 @@ Programma per Windows: un solo `.exe` in C# (finestra WPF) che contiene il motor
 - Il consumo di processore si somma per programma, non per processo: col processore pieno ogni singolo processo ne ottiene poco.
 - Le soglie di `Trova-Freno` vengono da campioni veri: si cambiano solo con altre misure. Un limite interno al gioco può sembrare il processore: il testo lo deve dire.
 - Un campione preso mentre si chiudono programmi si scarta: gli scatti li abbiamo causati noi.
+- Quando parte un programma da una cartella di giochi (`Sta-Partendo`) la scheda video si guarda ogni secondo per due minuti, con la stessa soglia. BeamNG durante il caricamento la usa per circa 7 secondi e poi quasi niente per 20: ogni 10 secondi sfuggiva una volta su tre. I programmi sconosciuti si contano sempre a `intervalloSecondi`.
 - Dopo Docker, `Spegni-Wsl` spegne la macchina virtuale di WSL solo se `wsl --list --running` risponde bene ed è vuoto. Se resta accesa la spegne Windows dopo circa 50 secondi, con uno scatto di circa 100 ms a partita iniziata.
 - PresentMon parte sempre con `--no_track_gpu`: senza, ogni avvio blocca il gioco per 40-50 ms. Il carico della scheda arriva da `Uso-3D` durante il campione e passa da `Carico-Scheda`, che lo riporta alla scala delle soglie.
 - La diagnosi si calcola a partita finita o sul campione già letto: niente letture in più mentre si gioca.

@@ -7,7 +7,7 @@ $FilePartite = "$Dati\partite.csv"
 $FileStato   = "$Dati\in-gioco.flag"      # esiste = si sta giocando
 $FileMemorie = "$Dati\memoria-giochi.json"
 $FileNvidia  = "$Dati\nvidia-prima.json"     # valori NVIDIA da rimettere con «Torna a prima»
-$script:gioco = $null; $script:sopra = 0; $script:chiusoAlle = $null; $script:Pausa = $false; $script:Esci = $false; $script:Guasto = ''
+$script:gioco = $null; $script:sopra = 0; $script:chiusoAlle = $null; $script:Pausa = $false; $script:Esci = $false; $script:Guasto = ''; $script:attento = $script:contato = [datetime]::MinValue
 
 # ---------- Dati per la finestra ----------
 
@@ -38,7 +38,7 @@ function Pubblica-Partite {
 function Carica-Config {
     $script:Cfg = Leggi-Config $FileConfig
     [PlayHush.Lingua]::Scegli($Cfg.lingua)
-    $script:Cartelle = Trova-CartelleGiochi
+    $script:Cartelle = Trova-CartelleGiochi; $script:NonGioco = @{}
     Avvia-Vedetta   # se si sta giocando riparte con i valori nuovi
 }
 
@@ -88,8 +88,11 @@ function Un-Giro {
         }
     } elseif (-not $script:Pausa) {
         try { Controlla-Scritture } catch { Scrivi "  scritture NVIDIA non lette: $($_.Exception.Message)" }
+        # Un gioco che carica usa la scheda video a tratti, anche per pochi secondi: appena parte si guarda ogni secondo, per due minuti
+        if (Sta-Partendo) { $script:attento = (Get-Date).AddMinutes(2) }
         $trovato = Cerca-Gioco (Uso-3D)
-        if ($trovato) { $script:sopra++ } else { $script:sopra = 0 }
+        # I programmi sconosciuti si contano sempre al ritmo normale: le letture ravvicinate valgono solo per le cartelle di giochi
+        if (((Get-Date) - $script:contato).TotalSeconds -ge $Cfg.intervalloSecondi - 0.5) { $script:contato = Get-Date; if ($trovato) { $script:sopra++ } else { $script:sopra = 0 } }
         if ($trovato -and ($trovato.Noto -or $script:sopra -ge $Cfg.letturePerEntrare)) {
             try { Carica-Config } catch { Avvisa "$($_.Exception.Message). Uso la configurazione di prima." }
             Inizia $trovato "$($trovato.Nome) ($($trovato.Uso)%$(if ($trovato.Noto) { ', cartella di giochi' }))"
@@ -160,7 +163,7 @@ Pubblica; Pubblica-Config; Pubblica-Partite
 while (-not $script:Esci) {
     # Con la configurazione sbagliata non si interviene su niente: si aspetta che venga corretta
     if (-not $script:Guasto) { try { Un-Giro } catch { Scrivi "errore: $($_.Exception.Message) (riga $($_.InvocationInfo.ScriptLineNumber))" } }
-    $fine = (Get-Date).AddSeconds($Cfg.intervalloSecondi)
+    $fine = (Get-Date).AddSeconds($(if (-not $script:gioco -and -not $script:Pausa -and (Get-Date) -lt $script:attento) { [math]::Min(1, $Cfg.intervalloSecondi) } else { $Cfg.intervalloSecondi }))
     while (-not $script:Esci -and ($manca = [int]($fine - (Get-Date)).TotalMilliseconds) -gt 0) {
         $o = $Ponte.Attendi($manca); if (-not $o) { break }
         try { Esegui-Ordine $o } catch { Avvisa "$($o.Azione) $($o.Voce): $($_.Exception.Message)"; Pubblica-Config }

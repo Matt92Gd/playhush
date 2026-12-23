@@ -173,6 +173,21 @@ function Cerca-Gioco($uso) {
     }
 }
 
+# $true se dall'ultima volta è partito un programma che sta in una cartella di giochi. Nomi e ID dall'elenco di Windows, il percorso da WMI: nessun processo viene aperto.
+# Il percorso si chiede una volta sola per nome: chi non è un gioco non si ricontrolla.
+$script:Visti = $null; $script:NonGioco = @{}
+function Sta-Partendo {
+    $prima = $script:Visti; $script:Visti = @{}; $si = $false
+    foreach ($p in Get-Process) {
+        $k = "$($p.Id) $($p.ProcessName)"; $script:Visti[$k] = $true
+        if (-not $prima -or $prima[$k] -or $script:NonGioco[$p.ProcessName]) { continue }
+        $w = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.Id)" -Property ProcessId, ExecutablePath -ErrorAction SilentlyContinue
+        if (-not $w) { continue }
+        if ($EscludiBase -notcontains $p.ProcessName -and $Cfg.escludi -notcontains $p.ProcessName -and (Percorso-Gioco $w.ExecutablePath)) { $si = $true } else { $script:NonGioco[$p.ProcessName] = $true }
+    }
+    return $si
+}
+
 # ---------- Stato della scheda video ----------
 
 # Dalla libreria del driver, con lo stesso calcolo della finestra. Niente se non risponde o se manca un valore che serve qui.
