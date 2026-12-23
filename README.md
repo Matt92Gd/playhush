@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Avvii un gioco, il resto fa silenzio. Lo chiudi e torna tutto com'era.</strong><br>
-  Chiude o frena ciò che ruba risorse al gioco, poi rimette tutto a posto. Niente FPS promessi: ci sono le misure.
+  Tiene liberi per il gioco processore e memoria video, e ti dice quali impostazioni del PC ti fanno perdere FPS. Con le misure per vedere se serve davvero.
 </p>
 
 <p align="center">
@@ -44,23 +44,21 @@
 
 ## 🎯 A cosa serve
 
-**PlayHush non è un «FPS booster».** Se il PC è già libero, chiudere programmi e servizi non aggiunge FPS: la potenza della scheda video resta quella. Nelle misure fatte a PC libero, con e senza PlayHush il risultato è lo stesso.
+**PlayHush dedica il PC al gioco, da solo, ogni volta che giochi.** Browser, conversioni video, sincronizzazioni e modelli AI usano lo stesso processore e la stessa memoria del gioco. PlayHush li fa passare in secondo piano finché giochi, poi ti restituisce il PC come l'avevi lasciato.
 
-Serve quando il PC sta facendo anche altro. Una conversione video, una sincronizzazione o un modello AI rimasto in memoria tolgono risorse al gioco. PlayHush se ne occupa da solo, a ogni partita:
+1. **Avvii il gioco:** lo riconosce, libera processore e memoria video e chiude i programmi che hai scelto tu.
+2. **Giochi:** resta di guardia. Se qualcosa comincia a pesare a metà partita, lo frena in pochi secondi.
+3. **Chiudi il gioco:** riapre i programmi, rimette tutto com'era e ti mostra com'è andata la partita.
 
-1. **Prima:** appena parte un gioco, libera processore, RAM e memoria video, e chiude i programmi che hai scelto tu.
-2. **Durante:** se qualcosa comincia a pesare a metà partita, lo frena in pochi secondi.
-3. **Dopo:** riapre i programmi e rimette tutto com'era.
+**Perché usarlo**
 
-In più controlla il PC e ti segnala ciò che fa perdere prestazioni davvero, come un limite di FPS dimenticato o uno schermo rimasto a 60 Hz.
+- **Giochi e basta:** niente programmi da chiudere prima e riaprire dopo.
+- **Prestazioni protette:** il gioco mantiene i suoi FPS anche se il PC ha altro da fare. Nelle misure, con due conversioni video in corso, è passato da 53,6 a 77,7 FPS: quasi quelli del PC libero.
+- **Trova gli FPS che stai già perdendo:** un limite dimenticato, uno schermo rimasto a 60 Hz, la RAM sotto la sua velocità.
+- **Sai cosa frena i tuoi giochi:** a fine partita vedi FPS, scatti e un consiglio su cosa cambiare.
+- **Tutto torna com'era:** anche se salta la corrente a metà partita.
 
-| Ti serve se… | Ti cambia poco se… |
-| :--- | :--- |
-| lasci aperti browser, Docker, AI locale o conversioni | prima di giocare chiudi già tutto a mano |
-| vuoi giocare senza preparare il PC ogni volta | il PC non fa altro mentre giochi |
-| vuoi sapere cosa frena i tuoi giochi | cerchi solo più FPS: lì contano grafica del gioco, DLSS e scheda video |
-
-[Qui ci sono le misure](#-quanto-serve-davvero), anche quelle in cui non cambia niente.
+**Quanti FPS aspettarsi.** Più il PC è occupato, più si sente la differenza. A PC libero gli FPS sono già quelli che la tua scheda video può dare, e PlayHush resta di guardia per conservarli. [Qui ci sono tutte le misure](#-quanto-serve-davvero).
 
 ## 🆕 Novità della 6.2
 

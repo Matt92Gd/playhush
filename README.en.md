@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Start a game and the rest goes quiet. Close it and everything goes back to how it was.</strong><br>
-  It closes or holds back what takes resources away from the game, then puts it all back. No promised FPS: see the measurements.
+  It keeps processor and video memory free for the game, and tells you which PC settings are costing you FPS. With measurements, so you can see whether it really helps.
 </p>
 
 <p align="center">
@@ -22,23 +22,21 @@
 
 ## 🎯 What it is for
 
-**PlayHush is not an "FPS booster".** If your PC is already idle, closing programs and services adds no FPS: the graphics card has the power it has. In the measurements taken on an idle PC, the result is the same with and without PlayHush.
+**PlayHush devotes your PC to the game, on its own, every time you play.** Browsers, video conversions, syncs and AI models use the same processor and memory as the game. PlayHush moves them to the background while you play, then gives you back your PC as you left it.
 
-It helps when your PC is also busy with something else. A video conversion, a sync or an AI model left in memory takes resources away from the game. PlayHush handles that by itself, every time you play:
+1. **You start the game:** it recognizes it, frees processor and video memory, and closes the programs you chose.
+2. **You play:** it stays on guard. If something gets heavy halfway through, it is held back within seconds.
+3. **You close the game:** it reopens the programs, puts everything back as it was and shows you how the session went.
 
-1. **Before:** as soon as a game starts, it frees processor, RAM and video memory, and closes the programs you chose.
-2. **During:** if something gets heavy halfway through, it is held back within seconds.
-3. **After:** it reopens the programs and puts everything back as it was.
+**Why use it**
 
-It also checks your PC and points out what really costs performance, such as a forgotten FPS limit or a screen left at 60 Hz.
+- **Just play:** no programs to close before and reopen after.
+- **Protected performance:** the game keeps its FPS even when your PC has other work to do. In the measurements, with two video conversions running, it went from 53.6 to 77.7 FPS: almost the same as on an idle PC.
+- **Finds the FPS you are already losing:** a forgotten limit, a screen left at 60 Hz, RAM running below its speed.
+- **Know what holds your games back:** at the end of a session you see FPS, hitches and one suggestion on what to change.
+- **Everything goes back as it was:** even if the power goes out halfway through.
 
-| Useful if… | Changes little if… |
-| :--- | :--- |
-| you leave browsers, Docker, local AI or conversions running | you already close everything by hand before playing |
-| you want to play without preparing the PC every time | your PC does nothing else while you play |
-| you want to know what holds your games back | you only want more FPS: game settings, DLSS and the graphics card decide that |
-
-[Here are the measurements](#-how-much-it-really-helps), including the ones where nothing changes.
+**How many FPS to expect.** The busier your PC is, the more you feel the difference. On an idle PC the FPS are already what your graphics card can give, and PlayHush stays on guard to keep them. [Here are all the measurements](#-how-much-it-really-helps).
 
 ## 🆕 What's new in 6.2
 
