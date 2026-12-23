@@ -157,7 +157,7 @@ flowchart LR
 
 **Come dà la precedenza.** Abbassa di un gradino la priorità dei tuoi programmi in background: finché il gioco non ha bisogno del processore lavorano come sempre, quando ne ha bisogno passa lui.
 
-**Come limita chi esagera.** Se il processore è almeno al 50%, chi ne usa più di mezzo thread per due letture di fila scende all'ultimo gradino e resta sugli ultimi 2 core. Quando smette di pesare, o quando chiudi il gioco, torna come prima. Al gioco restano sempre almeno 4 core: con meno di 6 core, o con più di 63 thread, il limite non si usa. Per lasciar stare un programma scegli **Lascialo com'è** nella pagina Programmi.
+**Come limita chi esagera.** Se il processore è almeno al 50%, chi ne usa più di mezzo thread per due letture di fila (ogni 2 secondi, che diventano 1 appena qualcuno esagera) scende all'ultimo gradino e resta sugli ultimi 2 core. Quando smette di pesare, o quando chiudi il gioco, torna come prima. Al gioco restano sempre almeno 4 core: con meno di 6 core, o con più di 63 thread, il limite non si usa. Per lasciar stare un programma scegli **Lascialo com'è** nella pagina Programmi.
 
 **Come verifica il profilo della scheda video.** Legge ciò che MSI Afterburner sta applicando in quel momento e lo confronta con il profilo salvato. Se si è perso, può riavviare Afterburner tramite l'attività pianificata che indichi tu; altrimenti ti avvisa. Non cambia mai tensioni o frequenze di sua iniziativa.
 

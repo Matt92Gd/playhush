@@ -33,6 +33,12 @@ namespace PlayHush
         {
             lock (ordini) { ordini.Enqueue(new Ordine { Azione = azione, Voce = voce, Valore = valore }); Monitor.Pulse(ordini); }
         }
+        // Mentre si gioca: guarda ogni 2 secondi chi usa il processore e lo dice al motore con un ordine, come fa la finestra
+        public Vedetta Osserva(int gioco, double cpuMinima, double coreMinimi, int letture)
+        {
+            var v = new Vedetta(gioco, Environment.ProcessorCount, cpuMinima, coreMinimi, letture);
+            v.Avvia(2000, 1000, a => Invia("disturbo", null, a), t => Invia("vedetta", t)); return v;
+        }
         // Il motore aspetta qui il prossimo giro: si sveglia prima solo se arriva un ordine
         public Ordine Attendi(int millisecondi)
         {

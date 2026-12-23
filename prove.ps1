@@ -35,7 +35,7 @@ function Aspetta([scriptblock]$cond, $secondi, $cosa) { $f = (Get-Date).AddSecon
 $Dati = $tmp; $FileLog = "$tmp\log.txt"; $FilePartite = "$tmp\partite.csv"; $FileStato = "$tmp\in-gioco.flag"; $FileMemorie = "$tmp\memoria.json"; $FileNvidia = "$tmp\nvidia-prima.json"; $Prova = ''
 $Cfg = Config-Base; $script:Cartelle = Trova-CartelleGiochi
 if ($Parte -eq 'funzioni') {
-    Add-Type -Path "$qui\src\Nvidia.cs"
+    Add-Type -Path "$qui\src\Nvidia.cs"; Add-Type -Path "$qui\src\Vedetta.cs"
     # Finti lettori della memoria video: driver nuovo, driver vecchio senza la v2, v2 che risponde con un errore
     Add-Type -TypeDefinition ([IO.File]::ReadAllText("$qui\src\Scheda.cs") + @'
 namespace PlayHush { public static class FintaScheda {
@@ -205,6 +205,45 @@ try {
     $a = Foto @(@(10, 1, 'gioco', 'C:\G\gioco.exe', 0), @(20, 1, 'zip', 'C:\z.exe', 0), @(30, 10, 'figlio', 'C:\x.exe', 0), @(40, 1, 'discord', 'C:\d.exe', 0), @(50, 1, 'aiuto', 'C:\G\bin\aiuto.exe', 0), @(60, 1, 'miotool', 'C:\m.exe', 0), @(70, 1, 'calmo', 'C:\c.exe', 0))
     $b = Foto @(@(10, 1, 'gioco', 'C:\G\gioco.exe', 40), @(20, 1, 'zip', 'C:\z.exe', 20), @(30, 10, 'figlio', 'C:\x.exe', 10), @(40, 1, 'discord', 'C:\d.exe', 10), @(50, 1, 'aiuto', 'C:\G\bin\aiuto.exe', 10), @(60, 1, 'miotool', 'C:\m.exe', 10), @(70, 1, 'calmo', 'C:\c.exe', 1))
     Prova 'frena solo chi disturba: non il gioco, la sua famiglia e i protetti' { Uguale (@(Scegli-Disturbatori $a $b 10 16 $gx $cb).Nome -join ',') 'zip' }
+    $vf = { param([array]$righe) $h = @{}; foreach ($r in $righe) { $p = New-Object PlayHush.Processo; $p.Id = $r[0]; $p.Padre = $r[1]; $p.Nome = $r[2]; $p.Secondi = $r[3]; $p.Nascita = $r[0]; $h[[int]$r[0]] = $p.PSObject.BaseObject }; $h }
+    Prova 'la vedetta avvisa alla seconda lettura di fila, e non per il gioco e la sua famiglia' {
+        # Gioco 10, figlio 11, launcher 1; «zip» pesa solo sommando i suoi due processi; a 6 secondi si calma
+        $foto = { param($t, $zip) & $vf @(@(0, 0, '', (99 * $t)), @(1, 0, 'launcher', (2 * $t)), @(10, 1, 'gioco', (8 * $t)), @(11, 10, 'figlio', (2 * $t)), @(20, 5, 'zip', $zip), @(21, 5, 'ZIP', $zip), @(30, 5, 'poco', (0.1 * $t)), @($PID, 5, 'io', (3 * $t))) }
+        $v = New-Object PlayHush.Vedetta 10, 16, 50, 0.5, 2
+        Vero ($null -eq $v.Guarda((& $foto 100 5), 100)) 'prima fotografia'; Uguale $v.Sospetto $false; Vero ($null -eq $v.Guarda((& $foto 102 5.8), 102)) 'una lettura non basta'; Uguale $v.Sospetto $true 'si guarda più spesso:'
+        $a = $v.Guarda((& $foto 104 6.6), 104); Uguale ($a.Nomi -join ',') 'zip'; Uguale $a.Gioco 10; Uguale $a.Prima[20].Secondi 5 'si conta dall''inizio:'; Uguale $a.Da 100
+        Vero ($null -eq $v.Guarda((& $foto 106 7.4), 106)) 'non si ripete'; Uguale $v.Sospetto $false 'già segnalato:'; Vero ($null -eq $v.Guarda((& $foto 108 7.4), 108)) 'calmo'; Vero ($null -eq $v.Guarda((& $foto 110 8.2), 110)) 'si ricomincia a contare'
+        Vero ($null -eq $v.Guarda((& $foto 112 9), 112)) 'non prima di 10 secondi'; Uguale ($v.Guarda((& $foto 114 9.8), 114).Nomi -join ',') 'zip' 'poi sì:'
+        $v.Ignora('zip'); foreach ($t in 126, 128, 130) { Vero ($null -eq $v.Guarda((& $foto $t (9.8 + ($t - 114) * 0.4)), $t)) 'ignorato' }; $v.Riguarda('zip'); foreach ($t in 132, 134) { $a = $v.Guarda((& $foto $t (9.8 + ($t - 114) * 0.4)), $t) }; Uguale ($a.Nomi -join ',') 'zip' 'riguardato:'
+        $v = New-Object PlayHush.Vedetta 10, 64, 50, 0.5, 2; foreach ($t in 100, 102, 104, 106) { Vero ($null -eq $v.Guarda((& $foto $t (5 + $t)), $t)) 'processore scarico' }
+    }
+    Prova 'la vedetta conta anche chi è appena nato' {
+        $v = New-Object PlayHush.Vedetta 10, 3, 50, 0.5, 2; [void]$v.Guarda((& $vf @(, @(10, 1, 'gioco', 5))), 0)
+        [void]$v.Guarda((& $vf @(@(10, 1, 'gioco', 7), @(40, 5, 'nuovo', 1.5))), 2); $a = $v.Guarda((& $vf @(@(10, 1, 'gioco', 9), @(40, 5, 'nuovo', 4))), 4)
+        Uguale ($a.Nomi -join ',') 'nuovo'; Uguale $a.Prima[40].Secondi 0; Uguale $a.Prima[40].Nome 'nuovo'; Uguale $a.Prima[10].Secondi 5
+    }
+    Prova 'la vedetta legge gli stessi processi e gli stessi tempi di WMI' {
+        $v = [PlayHush.Vedetta]::Foto(); $w = Foto-Processi; $comuni = @($w.Values | Where-Object { $_.Id -and $v[$_.Id] }); Vero ($comuni.Count -ge 0.9 * $w.Count) "$($comuni.Count) su $($w.Count)"
+        $diversi = @($comuni | Where-Object { $x = $v[$_.Id]; $x.Nome -ne $_.Nome -or $x.Padre -ne $_.Padre }); Uguale (@($diversi | ForEach-Object { "$($_.Id) $($_.Nome)/$($v[$_.Id].Nome)" }) -join ', ') ''
+        $s = $w[$PID].Secondi - $v[$PID].Secondi; Vero ($s -ge 0 -and $s -lt 10) "tempi: $s"
+    }
+    Prova 'con l''avviso della vedetta decide sempre il motore' {
+        & {
+            $script:mosse = @(); $script:sec = 20
+            function Foto-Processi { Foto @(@(10, 1, 'gioco', 'D:\G\g.exe', 100), @(11, 1, 'aiuto', 'D:\G\a.exe', 30), @(20, 1, 'zip', 'C:\z.exe', $script:sec), @(30, 1, 'altro', 'C:\y.exe', 20), @(40, 1, 'explorer', 'C:\e.exe', 20)) }
+            function Cambia-Priorita($id, $nome, $classe) { $script:mosse += "$nome $classe"; $true }; function Limita-Core { }; function Adotta-Core { }
+            $g = Nuova-Partita ([pscustomobject]@{ Id = 10; Nome = 'gioco'; Percorso = 'D:\G\g.exe' }); $script:Fatto = @{}
+            $av = [pscustomobject]@{ Gioco = 10; Secondi = 4; Nomi = @('zip', 'aiuto', 'explorer'); Prima = (Foto @(@(10, 1, 'gioco', '', 60), @(11, 1, 'aiuto', '', 10), @(20, 1, 'zip', '', 10), @(30, 1, 'altro', '', 10), @(40, 1, 'explorer', '', 10))) }
+            $script:Vedetta = New-Object PSObject | Add-Member ScriptMethod Ignora { param($n) $script:mosse += "ignora $n" } -PassThru | Add-Member ScriptMethod Riguarda { param($n) $script:mosse += "riguarda $n" } -PassThru
+            Bilancia $g $av; Uguale ($script:mosse -join ',') 'zip Idle,ignora zip,ignora explorer' 'non la cartella del gioco, i protetti e chi non è nell''avviso:'
+            Vero ($null -eq $g.Foto) 'il giro normale tiene il suo conto'; Uguale $g.Conta.Count 0; Vero $script:Fatto.processore.Testo.Contains('zip') 'finestra'
+            # Un avviso ormai superato: chi pesava ha smesso
+            $g.Frenati = @{}; $script:mosse = @(); $script:sec = 10.1; Bilancia $g $av; Uguale @($script:mosse -like 'zip*').Count 0 'avviso superato:'
+            # Chi si calma lo libera il giro normale, e la vedetta torna a guardarlo
+            $g.Frenati = @{ zip = @{ Calma = 2; Ids = @() } }; $g.Foto = Foto-Processi; $g.FotoOra = (Get-Date).AddSeconds(-10); $script:mosse = @(); function Rimetti-Priorita { }; function Rimetti-Core { }; Bilancia $g; Uguale $script:mosse[-1] 'riguarda zip'
+        }
+        $script:Vedetta = $null; $script:Fatto = @{}
+    }
     Prova 'processore scarico: non tocca nessuno' { Uguale @(Scegli-Disturbatori $a $b 10 64 $gx $cb).Count 0 }
     Prova 'tanti processi piccoli dello stesso programma contano insieme' {
         $a2 = $a.Clone(); $b2 = $b.Clone(); foreach ($i in 101..104) { $a2[$i] = [pscustomobject]@{ Id = $i; Padre = 1; Nome = 'cc'; Percorso = 'C:\cc.exe'; Secondi = 0 }; $b2[$i] = [pscustomobject]@{ Id = $i; Padre = 1; Nome = 'cc'; Percorso = 'C:\cc.exe'; Secondi = 2 } }
@@ -564,6 +603,10 @@ try {
         } finally { $p.Dispose() }
         Uguale $visti.Count 3 ($visti -join ' | '); Vero ($visti[0] -like 'motore: guasto finto (riga *)') $visti[0]; Uguale $visti[1] 'ancora al lavoro' 'non è arrivato subito:'; Vero ($visti[2] -like '*non-esiste-2*') $visti[2]
     }
+    Prova 'la vedetta si ferma e non lascia handle aperti' {
+        $ponte = [Activator]::CreateInstance($lib.GetType('PlayHush.Ponte')); $campo = $lib.GetType('PlayHush.Vedetta').GetField('ferma', [Reflection.BindingFlags]'NonPublic,Instance')
+        foreach ($i in 1..5) { $v = $ponte.Osserva(-5, 50, 0.5, 2); $h = $campo.GetValue($v).SafeWaitHandle; Uguale $h.IsClosed $false 'al lavoro:'; $v.Ferma(); Aspetta { $h.IsClosed } 5 'handle chiuso'; $v.Ferma() }
+    }
     Prova 'il permesso per gli FPS accetta solo un utente' {
         foreach ($s in 'S-1-5-32-544', 'S-1-1-0', 'Administrators', 'S-1-5-21-1 /add') { $p = Start-Process $exe "--permesso-fps `"$s`"" -PassThru; [void]$p.Handle; Vero ($p.WaitForExit(15000)) 'bloccato'; Uguale $p.ExitCode 87 $s }
     }
@@ -604,6 +647,24 @@ try {
                 Stop-Process -Id $script:w.Id -Force; (Get-Content "$d\config.json") -replace '^\{', '{"modo":"osserva",' | Set-Content "$d\config.json"; $script:w = & $avvia
                 $script:g = Start-Process "$tmp\$nomeG.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Aspetta { (& $reg) -like '*modo osserva*GIOCO*' -or (& $reg) -like '*GIOCO rilevato*modo osserva*' } 40 'ingresso'; Start-Sleep 3
                 Uguale (& $classe) 'Normal'; Uguale (Test-Path "$d\in-gioco.flag") $false; Stop-Process -Id $script:g.Id; Aspetta { @(Import-Csv "$d\partite.csv" -Delimiter ';' | Where-Object Modo -eq 'osserva').Count -eq 1 } 15 'rapporto'
+            }
+            Prova 'chi disturba viene frenato in pochi secondi, poi torna tutto com''era' {
+                # Il disturbatore sta in un'altra cartella: chi sta in quella del gioco è di famiglia e non si tocca.
+                # Il giro normale è ogni 60 secondi: a reagire può essere solo la vedetta. Soglie basse, così basta un disturbo piccolo
+                Stop-Process -Id $script:w.Id -Force; $d2 = "$tmp\giro2"; [void](New-Item -ItemType Directory $d2, "$tmp\gioco2", "$tmp\altro2"); Copy-Item "$tmp\$nomeG.exe" "$tmp\gioco2"; $nomeB = "fintopeso$PID"
+                (Get-Content "$d\config.json") -replace '"modo":"osserva",', '' -replace '"intervalloSecondi":1', '"intervalloSecondi":60,"letturePerEntrare":1,"bilanciamento":{"cpuTotaleMinima":1,"coreMinimi":1}' | Set-Content "$d2\config.json"
+                Add-Type -TypeDefinition 'using System; using System.Threading; class P { static void Main() { for (int i = 0; i < 3; i++) new Thread(delegate() { while (true) { } }) { IsBackground = true }.Start(); Thread.Sleep(60000); } }' -OutputAssembly "$tmp\altro2\$nomeB.exe" -OutputType WindowsApplication
+                $script:g = Start-Process "$tmp\gioco2\$nomeG.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; $script:w = Start-Process $exe "--nascosto --prova $nomeG --dati `"$d2`"" -PassThru; [void]$script:w.Handle
+                $reg2 = { Get-Content "$d2\game-watch.log" -Encoding UTF8 -ErrorAction SilentlyContinue }; Aspetta { (& $reg2) -like '*GIOCO rilevato*' } 40 'ingresso'; Start-Sleep 4
+                $peso = Start-Process "$tmp\altro2\$nomeB.exe" -PassThru
+                try {
+                    $tutti = "$($peso.ProcessorAffinity)"; $o = [Diagnostics.Stopwatch]::StartNew(); while ((Get-Process -Id $peso.Id).PriorityClass -eq 'Normal' -and $o.Elapsed.TotalSeconds -lt 20) { Start-Sleep -Milliseconds 100 }
+                    Vero ($o.Elapsed.TotalSeconds -lt 12) "frenato dopo $([math]::Round($o.Elapsed.TotalSeconds, 1)) secondi"
+                    Vero (@((Get-Content "$d2\in-gioco.flag" -Raw | ConvertFrom-Json).priorita.id) -contains $peso.Id) 'manca nel ricordo su disco'; Aspetta { (& $reg2) -like "*Bilanciamento: $nomeB*" } 5 'registro'
+                    $esci = New-Object Threading.EventWaitHandle $false, 'AutoReset', 'PlayHushProvaEsci'; [void]$esci.Set(); $esci.Dispose(); Vero ($script:w.WaitForExit(30000)) 'non si chiude'
+                    Uguale (Get-Process -Id $peso.Id).PriorityClass 'Normal' 'dopo:'; Uguale (Get-Process -Id $peso.Id).ProcessorAffinity $tutti 'core dopo:'; Uguale (Test-Path "$d2\in-gioco.flag") $false 'ricordo dopo:'
+                    Uguale (@((& $reg2) -match ' errore|Vedetta ferma') -join ' | ') '' 'errori:'
+                } finally { Stop-Process -Id $peso.Id -Force -ErrorAction SilentlyContinue; Stop-Process -Id $script:g.Id -Force -ErrorAction SilentlyContinue }
             }
             Prova 'PresentMon è incluso e si estrae da solo' { Uguale (Get-FileHash "$d\PresentMon-2.6.1-x64.exe").Hash (Get-FileHash "$qui\terzi\PresentMon-2.6.1-x64.exe").Hash; Vero (Test-Path "$d\PresentMon-LICENSE.txt") 'licenza'; Vero ((& $reg) -like '*PresentMon trovato*') 'non trovato' }
             Prova 'nessun errore nel registro' { $e = @((& $reg) -like '* errore*'); Uguale $e.Count 0 ($e -join ' | ') }

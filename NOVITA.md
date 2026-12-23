@@ -2,14 +2,15 @@
 
 ## 6.1.0
 
-**Più solido sotto il cofano.** *(English below)*
+**Reagisce prima a chi disturba, ed è più solido.** *(English below)*
+- **Freno più rapido:** mentre giochi controlla ogni 2 secondi, invece di 10, chi usa troppo processore, e ogni secondo appena qualcuno esagera. Legge l'elenco che Windows tiene già pronto, senza aprire nessun programma.
 - **Scheda NVIDIA giusta:** se ce n'è più di una, legge quella che gestisce lo schermo; a pari merito quella con più memoria.
 - **Meno programmi avviati mentre giochi:** potenza, temperatura e memoria video si leggono dal driver. `nvidia-smi` resta come riserva.
 - **Memoria video più precisa:** finestra e motore usano lo stesso calcolo, e quella riservata al driver non conta più come occupata.
 - **Aggiornamento più sicuro:** la versione di prima resta da parte finché quella nuova non è al suo posto.
 - **Errori visibili:** quelli interni finiscono nel registro appena succedono, una volta sola ciascuno.
 
-**In English.** With more than one NVIDIA card it now reads the one driving the display. Power, temperature and video memory come straight from the driver, with `nvidia-smi` only as a fallback, and memory reserved by the driver no longer counts as used. Updates keep the previous version until the new one is in place, and internal errors go to the log as they happen.
+**In English.** While you play, programs hogging the processor are now checked every 2 seconds instead of 10, so they are held back sooner. With more than one NVIDIA card it now reads the one driving the display. Power, temperature and video memory come straight from the driver, with `nvidia-smi` only as a fallback, and memory reserved by the driver no longer counts as used. Updates keep the previous version until the new one is in place, and internal errors go to the log as they happen.
 
 ## 6.0.0
 

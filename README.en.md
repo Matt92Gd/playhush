@@ -118,7 +118,7 @@ Measurements on long sessions and other PCs are still missing. If you run the co
 
 **Giving the game priority.** It lowers your background programs by one step: they work as usual until the game needs the processor, then the game goes first.
 
-**Limiting the greedy ones.** If the processor is at least 50% busy, a program using more than half a thread for two readings in a row drops to the last step and stays on the last 2 cores. When it calms down, or when you close the game, it goes back to how it was. The game always keeps at least 4 cores: with fewer than 6 cores, or more than 63 threads, the limit isn't used.
+**Limiting the greedy ones.** If the processor is at least 50% busy, a program using more than half a thread for two readings in a row (every 2 seconds, or every second once something looks busy) drops to the last step and stays on the last 2 cores. When it calms down, or when you close the game, it goes back to how it was. The game always keeps at least 4 cores: with fewer than 6 cores, or more than 63 threads, the limit isn't used.
 
 **Anti-cheat.** It doesn't open or modify the game's process: it reads name, path and timings from Windows lists. The only exception is a program already slowed down that turns out to be a game: it gives back what it took. This is no guarantee against every anti-cheat, but it's the most cautious choice.
 

@@ -10,15 +10,16 @@ Programma per Windows: un solo `.exe` in C# (finestra WPF) che contiene il motor
 - `motore.ps1`: tutte le funzioni, versione e valori di base (`Config-Base`). Non fa niente da solo, così le prove possono caricarlo.
 - `ciclo.ps1`: ciclo principale, dati per la finestra e ordini che arrivano da lei.
 - `src/Programma.cs`: avvio, copia unica, motore in un thread separato. `Ponte` è l'unico contatto tra motore e finestra.
-- `src/Finestra.xaml`, `src/Finestra.cs`: aspetto e comportamento. `src/Sensori.cs`: letture leggere. `src/Scheda.cs`: scheda NVIDIA letta dal driver (NVML), per finestra e motore. `src/Nvidia.cs`: impostazioni globali del driver. `src/Icona.cs`: icona disegnata dal codice. `src/Esempio.cs`: dati inventati.
+- `src/Finestra.xaml`, `src/Finestra.cs`: aspetto e comportamento. `src/Sensori.cs`: letture leggere. `src/Scheda.cs`: scheda NVIDIA letta dal driver (NVML), per finestra e motore. `src/Vedetta.cs`: mentre si gioca guarda ogni 2 secondi (1 se c'è un sospetto) chi pesa e avvisa il motore. `src/Nvidia.cs`: impostazioni globali del driver. `src/Icona.cs`: icona disegnata dal codice. `src/Esempio.cs`: dati inventati.
 - `src/Installazione.cs`: installa, aggiorna e toglie il programma; estrae PresentMon; permesso per gli FPS. `src/Lingua.cs`, `src/Inglese.txt`: traduzione. `terzi/`: PresentMon ufficiale e la sua licenza, che deve sempre viaggiare con lui.
 - `compila.ps1`: crea `PlayHush.exe` (non va nella repository).
 - `NOVITA.md`: una sezione `## versione` per ogni release. `.github/workflows/release.yml`: caricando il tag `vX.Y.Z` fa prove, exe, attestazione e release con quelle note. Caricare il tag significa pubblicare: solo con l'ok di chi gestisce il progetto.
 - `prove.ps1`: prove automatiche. `config.esempio.json`: configurazione di partenza.
 
 ## Regole da non rompere
-- **Il processo del gioco non si apre e non si modifica mai** (niente priorità, affinità, memoria, handle). ID, nome, percorso e tempi si leggono da WMI. Serve a non dare fastidio agli anti-cheat. Unica eccezione, in `Entra-In-Gioco`: ridargli priorità e core se era stato frenato prima di essere riconosciuto.
+- **Il processo del gioco non si apre e non si modifica mai** (niente priorità, affinità, memoria, handle). ID, nome, percorso e tempi si leggono da WMI o dall'elenco dei processi del kernel (`NtQuerySystemInformation`), mai aprendo il processo. Serve a non dare fastidio agli anti-cheat. Unica eccezione, in `Entra-In-Gioco`: ridargli priorità e core se era stato frenato prima di essere riconosciuto.
 - **Prima si scrive su disco, poi si interviene.** Ogni contenitore fermato, priorità cambiata, limite di core, programma chiuso e piano energetico va in `in-gioco.flag` prima della modifica: se il PC si spegne, al riavvio si ripristina.
+- **La vedetta osserva e basta.** Solo il motore decide, scrive in `in-gioco.flag` e interviene: due che scrivono insieme perderebbero il ricordo. Il suo avviso è un sospetto: `Bilancia` rifà il conto con tutte le regole. Se si ferma, resta il giro normale, che è anche l'unico a liberare chi si calma.
 - Un errore in un passaggio non deve bloccare gli altri né chiudere il programma.
 - Non si chiude mai un programma riconoscendolo solo dalla porta che usa: serve anche il percorso.
 - In modo `osserva` non si tocca niente.

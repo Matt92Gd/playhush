@@ -559,33 +559,41 @@ function Scegli-Disturbatori($prima, $dopo, $secondi, $nCore, $g, $cfgB, $gia = 
     }
 }
 
-function Bilancia($g) {
+# Con un avviso della vedetta si rifà il conto da quando ha cominciato a vedere il problema: le letture di fila le ha già contate lei.
+# Chi si è calmato si guarda solo nel giro normale.
+$script:Vedetta = $null
+function Bilancia($g, $avviso) {
     if (-not $Cfg.bilanciamento.attivo) { return }
     $classe = if ($Cfg.sfondo.attivo) { 'Idle' } else { 'BelowNormal' }   # se lo sfondo è già un gradino sotto, chi esagera scende all'ultimo
     $ora = Get-Date; $dopo = Foto-Processi
-    if ($g.Foto) {
-        $dist = @(Scegli-Disturbatori $g.Foto $dopo ([math]::Max(0.5, ($ora - $g.FotoOra).TotalSeconds)) ([Environment]::ProcessorCount) $g $Cfg.bilanciamento @($g.Frenati.Keys))
+    $prima = if ($avviso) { $avviso.Prima } else { $g.Foto }
+    if ($prima) {
+        $secondi = if ($avviso) { $avviso.Secondi } else { ($ora - $g.FotoOra).TotalSeconds }
+        $dist = @(Scegli-Disturbatori $prima $dopo ([math]::Max(0.5, $secondi)) ([Environment]::ProcessorCount) $g $Cfg.bilanciamento @($g.Frenati.Keys))
         Adotta-Core $dopo $g.Id
         $nomi = @($dist | ForEach-Object { $_.Nome })
         foreach ($d in $dist) {
-            $g.Conta[$d.Nome] = 1 + $g.Conta[$d.Nome]
-            if ($g.Conta[$d.Nome] -lt $Cfg.bilanciamento.letture) { continue }
+            if ($avviso) { if ($avviso.Nomi -notcontains $d.Nome) { continue } }
+            else { $g.Conta[$d.Nome] = 1 + $g.Conta[$d.Nome]; if ($g.Conta[$d.Nome] -lt $Cfg.bilanciamento.letture) { continue } }
             $nuovi = @($d.Ids | Where-Object { Cambia-Priorita $_ $d.Nome $classe })
             $spostati = @(Limita-Core @($d.Ids | ForEach-Object { [pscustomobject]@{ Id = $_; Nome = $d.Nome } }) $d.Nome)
             if (-not $nuovi -and -not $spostati) { continue }
             if (-not $g.Frenati.ContainsKey($d.Nome)) { $g.Frenati[$d.Nome] = @{ Calma = 0; Ids = @() }; Scrivi "  Bilanciamento: $($d.Nome) usava $($d.Core) thread, ora cede il passo al gioco$(if ($spostati) { " e resta su $($Cfg.bilanciamento.coreConcessi) core" })" }
             $g.Frenati[$d.Nome].Ids += $nuovi
         }
+        if ($script:Vedetta) { foreach ($n in @($g.Frenati.Keys) + @($avviso.Nomi | Where-Object { $_ -and (Protetto $_) })) { $script:Vedetta.Ignora($n) } }
+    }
+    if ($prima -and -not $avviso) {
         foreach ($n in @($g.Conta.Keys)) { if ($nomi -notcontains $n) { $g.Conta.Remove($n) } }
         # Chi si calma per 3 letture torna subito come prima
         foreach ($n in @($g.Frenati.Keys)) {
             if ($nomi -contains $n) { $g.Frenati[$n].Calma = 0; continue }
             $g.Frenati[$n].Calma++
-            if ($g.Frenati[$n].Calma -ge 3) { Rimetti-Priorita $g.Frenati[$n].Ids; Rimetti-Core { $_.capo -eq $n }; $g.Frenati.Remove($n); Scrivi "  Bilanciamento: $n si è calmato, torna come prima" }
+            if ($g.Frenati[$n].Calma -ge 3) { Rimetti-Priorita $g.Frenati[$n].Ids; Rimetti-Core { $_.capo -eq $n }; $g.Frenati.Remove($n); if ($script:Vedetta) { $script:Vedetta.Riguarda($n) }; Scrivi "  Bilanciamento: $n si è calmato, torna come prima" }
         }
     }
     Segna 'processore' $(if ($g.Frenati.Count) { "Frenati adesso$(if (@((Leggi-Stato).core).Count) { ", su $($Cfg.bilanciamento.coreConcessi) core" }): $(@($g.Frenati.Keys) -join ', ')" } else { 'Nessun programma disturba il gioco' })
-    $g.Foto = $dopo; $g.FotoOra = $ora
+    if (-not $avviso) { $g.Foto = $dopo; $g.FotoOra = $ora }
 }
 
 function Rallenta-Fissi {

@@ -39,17 +39,26 @@ function Carica-Config {
     $script:Cfg = Leggi-Config $FileConfig
     [PlayHush.Lingua]::Scegli($Cfg.lingua)
     $script:Cartelle = Trova-CartelleGiochi
+    Avvia-Vedetta   # se si sta giocando riparte con i valori nuovi
 }
 
 # ---------- Partita ----------
 
+# Solo quando si può intervenire: in «osserva», o col freno spento, non serve
+function Ferma-Vedetta { if ($script:Vedetta) { $script:Vedetta.Ferma(); $script:Vedetta = $null } }
+function Avvia-Vedetta {
+    Ferma-Vedetta; $g = $script:gioco; $b = $Cfg.bilanciamento
+    if ($g -and $g.Modo -eq 'attiva' -and $b.attivo) { $script:Vedetta = $Ponte.Osserva($g.Id, $b.cpuTotaleMinima, $b.coreMinimi, $b.letture); foreach ($n in $g.Frenati.Keys) { $script:Vedetta.Ignora($n) } }
+}
 function Inizia($trovato, $descr) {
     $script:chiusoAlle = $null
     $script:gioco = Nuova-Partita $trovato
     $script:Fatto = @{}; Pubblica
     Entra-In-Gioco $script:gioco $descr
+    Avvia-Vedetta
 }
 function Termina {
+    Ferma-Vedetta
     $finito = $script:gioco; $script:gioco = $null; $script:sopra = 0; Annota-Nere
     Finisci-Partita $finito; Pubblica-Partite
 }
@@ -126,6 +135,11 @@ function Esegui-Ordine($o) {
             Cambia-Voce 'escludi' @(@($Cfg.escludi) + $nome | Select-Object -Unique)
             if (Test-Path -LiteralPath $FileStato) { $null = Ripristina }
         }
+        'disturbo'  {   # dalla vedetta. Un avviso rimasto in coda da una partita finita non vale più
+            $g = $script:gioco
+            if ($g -and $script:Vedetta -and $o.Valore.Gioco -eq $g.Id) { try { Bilancia $g $o.Valore } catch { Scrivi "errore: $($_.Exception.Message) (riga $($_.InvocationInfo.ScriptLineNumber))" } }
+        }
+        'vedetta'   { Ferma-Vedetta; Scrivi "Vedetta ferma ($($o.Voce)): chi disturba si controlla ogni $($Cfg.intervalloSecondi) secondi" }
         'esci'      { $script:Esci = $true }
     }
     Pubblica
