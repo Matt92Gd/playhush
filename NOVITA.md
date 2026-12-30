@@ -1,5 +1,16 @@
 # Novità
 
+## 6.4.0
+
+**Quattro cause nascoste in più, tutte in sola lettura.** *(English below)*
+- **Memoria impegnata:** RAM e file di paging possono finire insieme anche con della RAM libera, e allora i programmi si chiudono da soli. Controllo PC dice se Windows l'ha segnalato negli ultimi 7 giorni e chi ne teneva di più. In partita avvisa una volta sola, e solo se resta al 95% per due letture di fila.
+- **Limiti di FPS del singolo gioco:** il rapporto riconosce anche quelli messi nel profilo NVIDIA o RivaTuner di quel gioco, e dice dove toglierli. PlayHush li legge e basta.
+- **Pianificazione GPU (HAGS):** lo stato si chiede al driver, perché nel registro di Windows può mancare. Ne parla solo se è spenta su una scheda con la Frame Generation di NVIDIA, o se su una scheda fino a 8 GB una partita recente ha riempito la memoria video.
+- **Scatti senza una causa chiara:** se memoria e processore non li spiegano, il rapporto nomina i programmi aperti che possono disegnare sopra al gioco. Una volta per gioco, e come sospetto da provare.
+- **README:** sistemato il collegamento alle novità.
+
+**In English.** Four more hidden causes, all read-only. The PC check tells you whether Windows almost ran out of RAM and page file together in the last 7 days, and what was holding the most; during a session it warns once if that's about to happen. The report now recognizes FPS limits set in a game's own NVIDIA or RivaTuner profile. GPU scheduling (HAGS) is mentioned only when it matters: off on a card with Frame Generation, or on with up to 8 GB of video memory that a recent session filled. When stutters have no clear cause, the report names, once per game, the open programs that can draw over it.
+
 ## 6.3.0
 
 **Un menu più utile vicino all'orologio, e un controllo della stabilità.** *(English below)*

@@ -111,6 +111,13 @@ function Leggi-Nvidia {
     if (-not $r) { return $null }
     $h = @{}; foreach ($k in $r.Keys) { $h[[int]$k] = [int]$r[$k] }; return $h
 }
+# Impostazioni globali e profilo del gioco in una lettura sola. Il profilo serve a sapere se il gioco ha un limite suo: non si scrive mai
+function Leggi-NvidiaGioco($percorso) {
+    $r = @{ Globale = $null; Gioco = $null }; if (-not ('PlayHush.Nvidia' -as [type])) { return $r }
+    try { $due = [PlayHush.Nvidia]::ConGioco("$percorso") } catch { return $r }
+    $i = 0; foreach ($n in 'Globale', 'Gioco') { if ($due[$i]) { $r[$n] = @{}; foreach ($k in $due[$i].Keys) { $r[$n][[int]$k] = [int]$due[$i][$k] } }; $i++ }
+    return $r
+}
 function Valore-Nv($nv, $id, $base = 0) { if ($nv -and $nv.ContainsKey($id)) { $nv[$id] } else { $base } }
 $NvVSync = 0x00A879CF; $NvLimite = 0x10835002; $NvPotenza = 0x1057EB71; $NvLatenza = 0x007BA09E; $NvTexture = 0x00CE2691; $NvCache = 0x00AC8497; $NvModello = 0x10E41DF3; $NvModelloSi = 0x10E41E01; $NvDlss = 0x10AFB768; $NvGsync = 0x1194F158; $NvVrr = 0x1094F1F7
 $VSyncNo = 0x08416747; $VSyncSi = 0x47814940; $NvUltra = 0x10835000, 0x0005F543
@@ -121,15 +128,21 @@ function Modo-Gsync($nv) { if (Valore-Nv $nv $NvGsync) { Valore-Nv $nv $NvVrr } 
 function Mpo-Spento {
     (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -ErrorAction SilentlyContinue).DisableOverlays -eq 1 -or (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\Dwm' -ErrorAction SilentlyContinue).OverlayTestMode -eq 5
 }
-function Limite-RivaTuner {
-    if (-not (Get-Process RTSS -ErrorAction SilentlyContinue)) { return 0 }
+# Senza gioco: il limite globale, 0 se non c'è. Con il percorso di un gioco: quello del suo profilo, $null se non ne ha uno
+function Limite-RivaTuner($gioco = '') {
+    $manca = if ($gioco) { $null } else { 0 }; $file = if ($gioco) { "$(Split-Path $gioco -Leaf).cfg" } else { 'Global' }
+    if (-not (Get-Process RTSS -ErrorAction SilentlyContinue)) { return $manca }
     foreach ($c in Cartelle-RivaTuner) {
         if (-not (Test-Path -LiteralPath "$c\Profiles\Global")) { continue }
-        $f = Sezione-Ini ([IO.File]::ReadAllText("$c\Profiles\Global")) 'Framerate'; $n = Numero $f.Limit; $d = Numero $f.LimitDenominator
-        if ($n) { return [math]::Round($n / $(if ($d) { $d } else { 1 })) }
-        return 0
+        if (-not (Test-Path -LiteralPath "$c\Profiles\$file")) { return $manca }
+        return Limite-Profilo ([IO.File]::ReadAllText("$c\Profiles\$file")) $manca
     }
-    return 0
+    return $manca
+}
+function Limite-Profilo($testo, $manca = 0) {
+    $f = Sezione-Ini $testo 'Framerate'; $n = Numero $f.Limit; $d = Numero $f.LimitDenominator
+    if ($null -eq $n) { return $manca }
+    [math]::Round($n / $(if ($d) { $d } else { 1 }))
 }
 
 function Avvisi-Schermo($hz, $nv, $mpoSpento, $rivaTuner, $ultima) {
@@ -245,15 +258,22 @@ function Cambia-Nvidia($scelta, $attesa) {
 function Eventi-Stabilita($dal) {
     $da = $dal.ToUniversalTime().ToString('s', [Globalization.CultureInfo]::InvariantCulture) + 'Z'
     # Una lettura sola per tutto. I nomi stanno nel filtro: così va bene anche se un driver non è installato
-    $x = "*[System[TimeCreated[@SystemTime>='$da'] and ((Provider[@Name='nvlddmkm'] and EventID=153) or (Provider[@Name='Display'] and EventID=4101) or (Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (Level=1 or Level=2 or Level=3)) or (Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41))]]"
+    $x = "*[System[TimeCreated[@SystemTime>='$da'] and ((Provider[@Name='nvlddmkm'] and EventID=153) or (Provider[@Name='Display'] and EventID=4101) or (Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (Level=1 or Level=2 or Level=3)) or (Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41) or (Provider[@Name='Microsoft-Windows-Resource-Exhaustion-Detector'] and EventID=2004))]]"
     try { $righe = @(Get-WinEvent -LogName System -FilterXPath $x -ErrorAction Stop) } catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw }; return }
     foreach ($r in $righe) {
-        $tipo = switch ($r.ProviderName) { 'Microsoft-Windows-WHEA-Logger' { if ($r.Level -eq 3) { 'corretto' } else { 'hardware' } } 'Microsoft-Windows-Kernel-Power' { if ([int64]$r.Properties[0].Value) { 'blu' } else { 'spento' } } default { 'video' } }
-        [pscustomobject]@{ Tipo = $tipo; Ora = $r.TimeCreated }
+        $tipo = switch ($r.ProviderName) { 'Microsoft-Windows-WHEA-Logger' { if ($r.Level -eq 3) { 'corretto' } else { 'hardware' } } 'Microsoft-Windows-Kernel-Power' { if ([int64]$r.Properties[0].Value) { 'blu' } else { 'spento' } } 'Microsoft-Windows-Resource-Exhaustion-Detector' { 'memoria' } default { 'video' } }
+        [pscustomobject]@{ Tipo = $tipo; Ora = $r.TimeCreated; Chi = $(if ($tipo -eq 'memoria' -and -not $chi) { $chi = Chi-Occupava $r.ToXml(); $chi }) }   # basta il più recente, che è il primo
     }
 }
+# Nell'avviso di memoria finita Windows scrive i programmi che ne tenevano di più
+function Chi-Occupava($xml) {
+    $p = foreach ($n in ([xml]$xml).SelectNodes("//*[local-name()='ProcessInfo']/*")) { if ($n.Name -and "$($n.CommitCharge)" -ne '0') { [pscustomobject]@{ Nome = "$($n.SelectSingleNode("*[local-name()='Name']").InnerText)" -replace '\.exe$'; GB = [double]$n.CommitCharge / 1GB } } }
+    @($p | Where-Object Nome | Group-Object Nome | ForEach-Object { [pscustomobject]@{ Nome = $_.Name; GB = ($_.Group | Measure-Object GB -Sum).Sum } } | Sort-Object GB -Descending | Select-Object -First 3 | ForEach-Object { "$($_.Nome) $([math]::Round($_.GB, 1)) GB" }) -join ', '
+}
 function Voci-Stabilita($eventi) {
+    $chi = ($eventi | Where-Object { $_.Chi } | Sort-Object Ora -Descending | Select-Object -First 1).Chi
     $casi = @(
+        @{ T = 'memoria'; N = 'Memoria quasi finita'; Testo = "Windows ha quasi esaurito RAM e file di paging insieme: i programmi possono chiudersi da soli.$(if ($chi) { " Ne tenevano di più: $chi." })" }
         @{ T = 'video'; N = 'Blocchi del driver video'; Testo = 'Se la scheda video è spinta oltre i valori di fabbrica, abbassa le frequenze.' }
         @{ T = 'blu'; N = 'Schermate blu'; Testo = 'Se hai cambiato frequenze, tensioni o memoria, torna ai valori di prima.' }
         @{ T = 'hardware'; N = 'Errori hardware'; Testo = 'Windows ha segnalato un problema di processore, memoria o PCIe.' }
@@ -268,6 +288,22 @@ function Voci-Stabilita($eventi) {
     }
     if ($male) { $male } else { [pscustomobject]@{ Nome = 'Stabilità del PC'; Esito = 'ok'; Testo = 'Nessun blocco, schermata blu o errore hardware negli ultimi 7 giorni.' } }
 }
+# Memoria impegnata adesso. Il file di paging spento è un problema solo se lo spazio manca davvero: se è pieno adesso o se Windows si è già lamentato
+function Voce-Impegno($m, $finita) {
+    $piena = $m.Impegno -ge 90; $senza = -not $m.PagingGB; if (-not $piena -and -not $senza) { return }
+    $testo = $(if ($piena) { "I programmi aperti ne impegnano $($m.ImpegnataGB) GB su $($m.MassimoGB). Chiudine qualcuno pesante prima di giocare." } else { 'Il file di paging è spento.' }) + $(if (-not $senza) { '' } elseif ($piena) { ' Il file di paging è spento: riaccenderlo dà più spazio.' } else { ' Con tanta RAM può bastare, ma se un gioco si chiude da solo prova a lasciarlo gestire a Windows.' })
+    [pscustomobject]@{ Nome = 'Memoria impegnata'; Esito = $(if ($senza -and ($piena -or $finita)) { 'attenzione' } else { 'info' }); Testo = $testo }
+}
+
+# Pianificazione GPU con accelerazione hardware (HAGS): se ne parla solo quando cambia qualcosa per questo PC. $stato: 1 accesa, 0 spenta, -1 non si sa
+function Voce-Hags($stato, $nome, $totaleGB, $partite) {
+    $generati = $nome -match 'GeForce RTX [45]0\d0'   # le schede con la Frame Generation di NVIDIA, che la richiede (guida di Streamline)
+    if ($stato -eq 0 -and $generati) { return [pscustomobject]@{ Nome = 'Pianificazione GPU (HAGS)'; Esito = 'info'; Testo = 'È spenta. La Frame Generation di NVIDIA la richiede: se la usi, accendila e riavvia.' } }
+    if ($stato -ne 1 -or -not $totaleGB -or $totaleGB -gt 8.5) { return }
+    $piena = @($partite | Select-Object -Last 10 | Where-Object Freno -eq 'memoria video')[-1]; if (-not $piena) { return }
+    [pscustomobject]@{ Nome = 'Pianificazione GPU (HAGS)'; Esito = 'info'; Testo = "È accesa, e può occupare un po' di memoria video. Con $($piena.Titolo) la memoria video si è riempita: abbassa prima le texture; se non basta, prova una partita con questa voce spenta.$(if ($generati) { ' Senza, la Frame Generation non funziona.' })" }
+}
+
 # Programmi che svuotano di continuo la memoria in cui Windows tiene pronti i file
 $PulitoriRam = @{ 'Intelligent standby list cleaner*' = 'ISLC'; 'memreduct*' = 'Mem Reduct'; 'WiseMemoryOptimi*' = 'Wise Memory Optimizer'; 'CleanMem*' = 'CleanMem' }
 function Pulitori-Accesi($nomi) { foreach ($k in $PulitoriRam.Keys) { if (@($nomi) -like $k) { $PulitoriRam[$k] } } }
@@ -287,7 +323,7 @@ function Controlli-PC {
         else { & $e 'Frequenza dello schermo' 'ok' "$($v.CurrentRefreshRate) Hz, il massimo per questa risoluzione." }
     }
     $hz = if ($v) { [int]$v.CurrentRefreshRate } else { 0 }; $nv = Leggi-Nvidia
-    $ultima = if (Test-Path -LiteralPath $FilePartite) { Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8 | Where-Object { $_.Presentazione } | Select-Object -Last 1 }
+    $partite = @(if (Test-Path -LiteralPath $FilePartite) { Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8 }); $ultima = $partite | Where-Object { $_.Presentazione } | Select-Object -Last 1
     Avvisi-Schermo $hz $nv (Mpo-Spento) (Limite-RivaTuner) $ultima
     if ($s) {
         $m = Watt-Minimi $s; $p = Stato-Profilo $s; $questa = if ($s.Bus) { "-i $($s.Bus) " }
@@ -298,6 +334,7 @@ function Controlli-PC {
         $bar = [regex]::Match("$(Comando 'nvidia-smi' "$questa-q -d MEMORY")", 'BAR1 Memory Usage\s+Total\s+:\s+(\d+)')
         if ($bar.Success) { if ([int]$bar.Groups[1].Value / 1024 -ge $s.TotaleGB * 0.9) { & $e 'Resizable BAR' 'ok' 'Attivo: il processore vede tutta la memoria video.' } else { & $e 'Resizable BAR' 'attenzione' 'Non attivo: si abilita dal BIOS (Above 4G Decoding e Resizable BAR).' } }
     }
+    if ($s -and 'PlayHush.Hags' -as [type]) { $x = Voce-Hags ([PlayHush.Hags]::Leggi($s.Nome)) $s.Nome $s.TotaleGB $partite; if ($x) { & $e $x.Nome $x.Esito $x.Testo 'ms-settings:display-advancedgraphics-default' } }
     $r = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue)
     if ($r) {
         if ($r[0].ConfiguredClockSpeed -lt $r[0].Speed) { & $e 'Memoria RAM' 'attenzione' "Va a $($r[0].ConfiguredClockSpeed) MT/s ma può arrivare a $($r[0].Speed): attiva EXPO o XMP nel BIOS." }
@@ -320,7 +357,9 @@ function Controlli-PC {
         $male = @(Problemi-Dischi $usb | Where-Object { $_.Scollegamenti -or $_.Errori })
         if ($male) { & $e 'Dischi USB con giochi' 'attenzione' (($male | ForEach-Object { Testo-Disco $_ }) -join "`n") } else { & $e 'Dischi USB con giochi' 'ok' "$(($usb | ForEach-Object { "$($_.Lettera):" }) -join ', ') nessuno scollegamento e nessun errore negli ultimi 7 giorni." }
     }
-    try { foreach ($x in Voci-Stabilita @(Eventi-Stabilita (Get-Date).AddDays(-7))) { & $e $x.Nome $x.Esito $x.Testo } } catch { & $e 'Stabilità del PC' 'info' 'Il registro eventi di Windows non si è potuto leggere.' }
+    $ev = @()
+    try { $ev = @(Eventi-Stabilita (Get-Date).AddDays(-7)); foreach ($x in Voci-Stabilita $ev) { & $e $x.Nome $x.Esito $x.Testo } } catch { & $e 'Stabilità del PC' 'info' 'Il registro eventi di Windows non si è potuto leggere.' }
+    $x = Voce-Impegno (Stato-Memoria) (@($ev | Where-Object Tipo -eq 'memoria').Count -gt 0); if ($x) { & $e $x.Nome $x.Esito $x.Testo }
     $p = @(Pulitori-Accesi (Get-Process).ProcessName | Sort-Object)
     if ($p) { & $e 'Pulizia della memoria' 'info' "È acceso $($p -join ', '): svuota la memoria in cui Windows tiene pronti i file, che così vanno riletti dal disco. Se la RAM ti basta, prova a giocare senza." }
     if (Riavvio-InSospeso) { & $e 'Aggiornamenti di Windows' 'info' 'Un aggiornamento aspetta il riavvio: meglio farlo prima di giocare.' 'ms-settings:windowsupdate' }

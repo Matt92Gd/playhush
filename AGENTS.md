@@ -26,6 +26,9 @@ Programma per Windows: un solo `.exe` in C# (finestra WPF) che contiene il motor
 - In modo `osserva` non si tocca niente.
 - I programmi si chiudono solo con le buone (come con la X), mai a forza: potrebbero avere un lavoro da salvare.
 - I launcher restano protetti: un gioco avviato da un programma rallentato erediterebbe la sua priorità.
+- **Memoria impegnata:** l'avviso certo è l'evento 2004 di Windows. La percentuale da sola può ingannare, perché il file di paging può crescere: per questo in partita servono due letture di fila.
+- **`Composed: Flip` non è una prova contro un overlay:** con MPO spento è normale (63 partite misurate su 63). Gli overlay si nominano solo con `Sospetto-Overlay`.
+- **Profili dei giochi, NVIDIA e RivaTuner:** si legge solo il limite di FPS. Lo stato di HAGS si chiede al driver (`Hags.Leggi`), mai al registro.
 - Con MSI Afterburner si legge e si confronta. Mai scrivere tensioni o frequenze.
 - Controllo PC non cambia niente da solo. Nel driver NVIDIA scrive solo `Cambia-Nvidia`, dopo la conferma nella finestra: prima salva i valori in `nvidia-prima.json`, poi scrive tutto o niente, poi rilegge. Mai DLSS, profili dei giochi o scritture durante una partita.
 - Il limite di core vale solo per chi disturba, passa ai programmi figli e si toglie da tutta la famiglia. Chi è frenato si giudica dal suo consumo, non dal processore totale: altrimenti si accende e si spegne di continuo.

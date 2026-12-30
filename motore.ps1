@@ -1,7 +1,7 @@
 ﻿# PlayHush: funzioni. Questo file non fa niente da solo: lo caricano il programma (con ciclo.ps1) e prove.ps1.
 # Regola fissa: il processo del gioco non viene MAI aperto né modificato. ID, nome, percorso e tempi si leggono da Windows (WMI).
 
-$Versione = '6.3.0'
+$Versione = '6.4.0'
 
 # ---------- Configurazione ----------
 
@@ -789,7 +789,21 @@ function Controlla-Ram($g, $libera) {
     $t = "RAM quasi finita: liberi $libera GB su $(Ram-Totale). Ne usano di più: $($g.RamPiena)"
     if ($g.Modo -eq 'attiva') { Avvisa $t; Segna 'ram' $t 'attenzione' } else { Scrivi "  $t" }
 }
-function Ram-Libera { [math]::Round((Get-CimInstance Win32_OperatingSystem -Property FreePhysicalMemory).FreePhysicalMemory / 1MB, 1) }
+function Ram-Libera { (Stato-Memoria).Libera }
+
+# RAM libera e memoria impegnata: quella promessa ai programmi, che può arrivare al massimo a RAM più file di paging. Può finire anche con della RAM libera. Una lettura sola per tutto
+function Stato-Memoria {
+    $o = Get-CimInstance Win32_OperatingSystem -Property FreePhysicalMemory, FreeVirtualMemory, TotalVirtualMemorySize, SizeStoredInPagingFiles
+    [pscustomobject]@{ Libera = [math]::Round($o.FreePhysicalMemory / 1MB, 1); ImpegnataGB = [math]::Round(($o.TotalVirtualMemorySize - $o.FreeVirtualMemory) / 1MB, 1); MassimoGB = [math]::Round($o.TotalVirtualMemorySize / 1MB, 1)
+        Impegno = $(if ($o.TotalVirtualMemorySize) { [int][math]::Floor(100 * (1 - $o.FreeVirtualMemory / $o.TotalVirtualMemorySize)) } else { 0 }); PagingGB = [math]::Round($o.SizeStoredInPagingFiles / 1MB, 1) }
+}
+# Una volta per partita, e solo dopo due letture di fila: se il file di paging è libero di crescere, Windows lo allarga e il massimo sale da solo
+function Controlla-Impegno($g, $m) {
+    $g.Impegno.Add($m.Impegno); $n = $g.Impegno.Count
+    if ($g.ImpegnoDetto -or $n -lt 2 -or $g.Impegno[$n - 1] -lt 95 -or $g.Impegno[$n - 2] -lt 95) { return }
+    $g.ImpegnoDetto = $true; $t = "Memoria impegnata quasi al massimo: $($m.ImpegnataGB) GB su $($m.MassimoGB). Se finisce, il gioco può chiudersi: chiudi un programma pesante"
+    if ($g.Modo -eq 'attiva') { Avvisa $t; Segna 'ram' $t 'attenzione' } else { Scrivi "  $t" }
+}
 
 # Sposta fuori dalla RAM le pagine che i programmi scelti tengono ferme. Restano aperti e le riprendono quando servono.
 function Alleggerisci-Ram {
@@ -873,10 +887,12 @@ function Conti-Fotogrammi([double[]]$ms) {
     [pscustomobject]@{ Fps = [math]::Round(1000 * $o.Count / $tot, 1); Low1 = [math]::Round(1000 * $n / $lenti, 1); PeggioreMs = [math]::Round($o[0], 1); Dispersione = 100 * ($o[[int][math]::Floor($o.Count * 0.25)] - $o[[int][math]::Floor($o.Count * 0.75)]) / $o[[int]($o.Count / 2)]; ScattiAlMinuto = [math]::Round($scatti / ($tot / 60000), 2) }
 }
 
-# Limiti di FPS conosciuti, dal più basso: RivaTuner, Pannello NVIDIA e, per ultimo, lo schermo
-function Limiti-Fps($nv, $rivaTuner, $hz = 0) {
-    $n = (Valore-Nv $nv $NvLimite) -band 0x3FF
-    @(if ($rivaTuner) { [pscustomobject]@{ Dove = 'RivaTuner'; Fps = $rivaTuner } }; if ($n) { [pscustomobject]@{ Dove = 'nel Pannello NVIDIA'; Fps = $n } }; if ($hz) { [pscustomobject]@{ Dove = 'dello schermo'; Fps = $hz } }) | Sort-Object Fps
+# Limiti di FPS conosciuti, dal più basso: RivaTuner, Pannello NVIDIA e, per ultimo, lo schermo.
+# Se il gioco ha un limite tutto suo vale quello, anche quando è zero: vuol dire «per questo gioco nessun limite»
+function Limiti-Fps($nv, $rivaTuner, $hz = 0, $nvGioco = $null, $rivaGioco = $null) {
+    $suo = $nvGioco -and $nvGioco.ContainsKey($NvLimite); $n = (Valore-Nv $(if ($suo) { $nvGioco } else { $nv }) $NvLimite) -band 0x3FF
+    $r = if ($null -ne $rivaGioco) { $rivaGioco } else { $rivaTuner }
+    @(if ($r) { [pscustomobject]@{ Dove = $(if ($null -ne $rivaGioco) { 'nel profilo RivaTuner del gioco' } else { 'RivaTuner' }); Fps = $r } }; if ($n) { [pscustomobject]@{ Dove = $(if ($suo) { 'nel profilo NVIDIA del gioco' } else { 'nel Pannello NVIDIA' }); Fps = $n } }; if ($hz) { [pscustomobject]@{ Dove = 'dello schermo'; Fps = $hz } }) | Sort-Object Fps
 }
 
 # Che cosa ha tenuto fermi gli FPS in un campione. Soglie prese da misure vere:
@@ -930,7 +946,7 @@ function Misura-Fotogrammi($g) {
 
 function Aggiungi-Campione($g, $campione, $conta) {
     if (-not $campione -or -not $conta) { return }
-    if ($null -eq $g.Limiti) { $hz = (Get-CimInstance Win32_VideoController -Property CurrentRefreshRate -ErrorAction SilentlyContinue | Measure-Object CurrentRefreshRate -Maximum).Maximum; $g.Limiti = @(Limiti-Fps (Leggi-Nvidia) (Limite-RivaTuner) ([int]$hz)) }
+    if ($null -eq $g.Limiti) { $hz = (Get-CimInstance Win32_VideoController -Property CurrentRefreshRate -ErrorAction SilentlyContinue | Measure-Object CurrentRefreshRate -Maximum).Maximum; $nv = Leggi-NvidiaGioco $g.Percorso; $g.Limiti = @(Limiti-Fps $nv.Globale (Limite-RivaTuner) ([int]$hz) $nv.Gioco $(if ($g.Percorso) { Limite-RivaTuner $g.Percorso })) }
     $g.Campioni.Add([pscustomobject]@{ Ms = $campione.Ms; Video = $campione.Video; Processore = $campione.Processore; Veri = $campione.Veri; Fps = $conta.Fps; Freno = Trova-Freno $campione $conta $g.Limiti })
 }
 
@@ -958,7 +974,7 @@ function Nuova-Partita($t) {
         Watt = New-Object Collections.Generic.List[double]; Limite = New-Object Collections.Generic.List[double]; Gradi = New-Object Collections.Generic.List[double]
         Video = New-Object Collections.Generic.List[double]; Ram = New-Object Collections.Generic.List[double]; Ms = New-Object Collections.Generic.List[double]
         Ultima = $null; Titolo = Titolo-Gioco $t.Percorso $t.Nome; LiberatiGB = 0.0; Sfondo = 0; PiccoGB = 0.0; ModelliRimasti = $false; Foto = $null; FotoOra = $null; Conta = @{}; Frenati = @{}
-        Carico = New-Object Collections.Generic.List[double]; Campioni = New-Object Collections.Generic.List[object]; Limiti = $null; VideoTotale = 0; RamPiena = ''; Pm = $null; PmFile = ''; PmInizio = Get-Date; PmProssimo = (Get-Date).AddSeconds([math]::Min(60, $Cfg.fotogrammi.ogniSecondi))
+        Carico = New-Object Collections.Generic.List[double]; Campioni = New-Object Collections.Generic.List[object]; Limiti = $null; VideoTotale = 0; RamPiena = ''; Impegno = New-Object Collections.Generic.List[double]; ImpegnoDetto = $false; Pm = $null; PmFile = ''; PmInizio = Get-Date; PmProssimo = (Get-Date).AddSeconds([math]::Min(60, $Cfg.fotogrammi.ogniSecondi))
     }
 }
 
@@ -988,7 +1004,7 @@ function Controllo-Minuto($g, $uso) {
     $s = Stato-Scheda
     if ($s) { $g.Watt.Add($s.Watt); $g.Limite.Add($s.Limite); $g.Gradi.Add($s.Gradi); $g.Video.Add($s.UsataGB); $g.VideoTotale = $s.TotaleGB }
     $g.PiccoGB = [math]::Max($g.PiccoGB, (Memoria-Video-Gioco $g.Id))
-    $libera = Ram-Libera; $g.Ram.Add($libera); Controlla-Ram $g $libera
+    $m = Stato-Memoria; $g.Ram.Add($m.Libera); Controlla-Ram $g $m.Libera; Controlla-Impegno $g $m
     if ($uso[$g.Id] -ge 10) { $g.UltimoUso = Get-Date }
     if ($g.Modo -eq 'attiva') { Svuota-Ollama $g; Svuota-ComfyUI; Ferma-Contenitori; Frena-Sfondo $g; if ($script:InAttesa) { Chiudi-Programmi $g $script:InAttesa } }
 }
@@ -1057,6 +1073,8 @@ function Righe-Partita($r) {
     } else { 'FPS non misurati' }
     if ("$($r.WattMedi)") { "Scheda video: $(if ("$($r.OccupazioneVideo)") { "occupata al $($r.OccupazioneVideo)%, " })$(& $n $r.WattMedi) W in media su $(& $n $r.LimiteWattMinimo), massimo $(& $n $r.GradiMassimi) °C" }
     if ("$($r.RamLiberaMinimaGB)") { "Memoria: video fino a $(& $n $r.MemoriaVideoMassimaGB) GB, RAM libera scesa a $(& $n $r.RamLiberaMinimaGB) GB$(if ("$($r.RamPiena)") { " ($($r.RamPiena))" })" }
+    if ((Numero $r.MemoriaImpegnataMassima) -ge 90) { "Memoria impegnata: arrivata al $($r.MemoriaImpegnataMassima)% del massimo. Quando finisce, giochi e programmi possono chiudersi da soli" }
+    if ("$($r.Overlay)") { "Molti scatti, e memoria e processore non li spiegano. Erano aperti programmi che possono disegnare sopra al gioco: $($r.Overlay). Non è detto che c'entrino: prova una partita senza" }
     if ("$($r.Controller)") { "Controller: scollegato alle $($r.Controller). Di solito è la batteria, il segnale o lo spegnimento automatico" }
 }
 
@@ -1085,6 +1103,17 @@ function Scollegamenti-Controller($dal) {
     @($ore | Select-Object -Unique) -join ', '
 }
 
+# Programmi che di solito disegnano sopra ai giochi. Che siano aperti non vuol dire che lo stiano facendo: per questo il testo resta prudente
+$ProgrammiOverlay = [ordered]@{ 'discord*' = 'Discord'; 'NVIDIA Overlay' = 'overlay NVIDIA'; 'RTSS' = 'RivaTuner'; 'Overwolf' = 'Overwolf'; 'Medal' = 'Medal'; 'Outplayed' = 'Outplayed'; 'GameBar' = 'Game Bar' }
+function Overlay-Aperti($nomi) { foreach ($k in $ProgrammiOverlay.Keys) { if (@($nomi) -like $k) { $ProgrammiOverlay[$k] } } }
+# Si nominano solo se gli scatti sono tanti e nessun'altra misura li spiega, e una volta sola per gioco: ripeterlo ogni sera non aiuta.
+# 5 al minuto: in 63 partite vere BeamNG sta di norma a 0 e 9 volte su 10 sotto 4, un gioco che va a scatti sta sopra 10
+function Sospetto-Overlay($riga, $prima, $nomi) {
+    if ((Numero $riga.ScattiAlMinuto) -lt 5 -or "$($riga.Freno)" -in '', 'processore', 'memoria video' -or "$($riga.RamPiena)" -or (Numero $riga.MemoriaImpegnataMassima) -ge 90) { return '' }
+    if (@($prima | Where-Object { $_.Gioco -eq $riga.Gioco -and "$($_.Overlay)" }).Count) { return '' }
+    @(Overlay-Aperti $nomi) -join ', '
+}
+
 function Finisci-Partita($g) {
     try { Chiudi-Misura $g } catch { Scrivi "  misura non chiusa: $($_.Exception.Message)" }
     $c = Conti-Fotogrammi $g.Ms.ToArray(); $d = Diagnosi $g
@@ -1094,8 +1123,9 @@ function Finisci-Partita($g) {
         FpsMedi = $c.Fps; Fps1Low = $c.Low1; FotogrammaPeggioreMs = $c.PeggioreMs; ScattiAlMinuto = $c.ScattiAlMinuto; FotogrammiMisurati = $g.Ms.Count
         WattMedi = Media $g.Watt; LimiteWattMinimo = Minimo $g.Limite; GradiMassimi = Massimo $g.Gradi
         MemoriaVideoMassimaGB = Massimo $g.Video; MemoriaVideoGiocoGB = $g.PiccoGB; RamLiberaMinimaGB = Minimo $g.Ram; Titolo = $g.Titolo; Presentazione = $g.Presentazione
-        FpsVeri = $d.Veri; OccupazioneVideo = $d.Video; OccupazioneProcessore = $d.Processore; Freno = $d.Freno; RamPiena = $g.RamPiena; Controller = $pad; Nota = ''
+        FpsVeri = $d.Veri; OccupazioneVideo = $d.Video; OccupazioneProcessore = $d.Processore; Freno = $d.Freno; RamPiena = $g.RamPiena; Controller = $pad; Nota = ''; MemoriaImpegnataMassima = Massimo $g.Impegno; Overlay = ''
     }
+    try { $riga.Overlay = Sospetto-Overlay $riga @(if (Test-Path -LiteralPath $FilePartite) { Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8 }) (Get-Process).ProcessName } catch { Scrivi "  overlay non controllati: $($_.Exception.Message)" }
     Scrivi "  Rapporto di $($g.Titolo): $($riga.Minuti) minuti, $(if ($g.Modo -eq 'attiva') { 'con' } else { 'senza' }) interventi"
     foreach ($t in Righe-Partita $riga) { Scrivi "    $t" }
     $f = Spiega-Freno $riga; if ($f.Nome) { Scrivi "    Cosa frenava: $($f.Nome.ToLower()). $($f.Testo)" }

@@ -374,6 +374,8 @@ Piano energetico rimesso com'era => Power plan put back
 RAM quasi finita: liberi {0} GB su {1}. Ne usano di più: {2} => RAM almost full: {0} GB free of {1}. Using the most: {2}
 RAM libera: da {0} a {1} GB (alleggeriti {2} programmi, nessuno chiuso) => Free RAM: from {0} to {1} GB ({2} programs trimmed, none closed)
 RAM libera da {0} a {1} GB => Free RAM from {0} to {1} GB
+Memoria impegnata quasi al massimo: {0} GB su {1}. Se finisce, il gioco può chiudersi: chiudi un programma pesante => Committed memory almost at its maximum: {0} GB of {1}. If it runs out the game may close: quit a heavy program
+overlay non controllati: {0} => overlays not checked: {0}
 
 # Rapporto della partita
 Rapporto di {0}: {1} minuti, {2} interventi => Report for {0}: {1} minutes, {2} changes
@@ -385,6 +387,9 @@ Scheda video: {0} W in media su {1}, massimo {2} °C => Graphics card: {0} W on 
 occupata al {0}%, {1} => {0}% busy, {1}
 Memoria: video fino a {0} GB, RAM libera scesa a {1} GB => Memory: video up to {0} GB, free RAM down to {1} GB
 Memoria: video fino a {0} GB, RAM libera scesa a {1} GB ({2}) => Memory: video up to {0} GB, free RAM down to {1} GB ({2})
+Memoria impegnata: arrivata al {0}% del massimo. Quando finisce, giochi e programmi possono chiudersi da soli => Committed memory: reached {0}% of the maximum. When it runs out, games and programs can close on their own
+Molti scatti, e memoria e processore non li spiegano. Erano aperti programmi che possono disegnare sopra al gioco: {0}. Non è detto che c'entrino: prova una partita senza => Many stutters, and memory and processor don't explain them. Some programs that can draw over the game were open: {0}. They may have nothing to do with it: try a session without them
+overlay NVIDIA => NVIDIA overlay
 Controller: scollegato alle {0}. Di solito è la batteria, il segnale o lo spegnimento automatico => Controller: disconnected at {0}. It's usually the battery, the signal or automatic power-off
 Cosa frenava: {0} => What held it back: {0}
 {0}: {1} minuti, {2} => {0}: {1} minutes, {2}
@@ -424,6 +429,8 @@ La scheda video aspetta, quindi abbassare DLSS o risoluzione aiuta poco. Riduci 
 Gli FPS arrivano già al massimo dello schermo: puoi alzare la qualità. => The FPS already reach your display's maximum: you can raise the quality.
 È impostato in RivaTuner. Se non lo vuoi, toglilo lì. => It's set in RivaTuner. If you don't want it, remove it there.
 È impostato nel Pannello NVIDIA. Se non lo vuoi, toglilo lì. => It's set in the NVIDIA Control Panel. If you don't want it, remove it there.
+È impostato nel profilo NVIDIA del gioco. Se non lo vuoi, toglilo lì. => It's set in the game's NVIDIA profile. If you don't want it, remove it there.
+È impostato nel profilo RivaTuner del gioco. Se non lo vuoi, toglilo lì. => It's set in the game's RivaTuner profile. If you don't want it, remove it there.
 I tempi sono troppo regolari per essere un caso: cerca un limite di FPS nelle opzioni del gioco. => The timings are too regular to be chance: look for an FPS limit in the game's options.
 Scheda video e processore si alternano: non c'è una sola impostazione da cambiare. => Graphics card and processor take turns: there's no single setting to change.
 
@@ -579,6 +586,17 @@ Se hai cambiato frequenze, tensioni o memoria, torna ai valori di prima. => If y
 Windows ha segnalato un problema di processore, memoria o PCIe. => Windows reported a processor, memory or PCIe problem.
 Il PC li ha corretti da solo: contano solo se aumentano. => The PC corrected them on its own: they only matter if they increase.
 Può essere la corrente, il tasto tenuto premuto o un blocco. => It can be a power cut, the power button held down or a freeze.
+Memoria quasi finita => Memory almost exhausted
+Windows ha quasi esaurito RAM e file di paging insieme: i programmi possono chiudersi da soli. => Windows almost ran out of RAM and page file together: programs can close on their own.
+Windows ha quasi esaurito RAM e file di paging insieme: i programmi possono chiudersi da soli. Ne tenevano di più: {0}. => Windows almost ran out of RAM and page file together: programs can close on their own. Holding the most: {0}.
+Memoria impegnata => Committed memory
+I programmi aperti ne impegnano {0} GB su {1}. Chiudine qualcuno pesante prima di giocare. => Open programs have committed {0} GB of {1}. Close a heavy one before you play.
+I programmi aperti ne impegnano {0} GB su {1}. Chiudine qualcuno pesante prima di giocare. Il file di paging è spento: riaccenderlo dà più spazio. => Open programs have committed {0} GB of {1}. Close a heavy one before you play. The page file is off: turning it back on gives more room.
+Il file di paging è spento. Con tanta RAM può bastare, ma se un gioco si chiude da solo prova a lasciarlo gestire a Windows. => The page file is off. With plenty of RAM that can be enough, but if a game closes on its own try letting Windows manage it.
+Pianificazione GPU (HAGS) => GPU scheduling (HAGS)
+È spenta. La Frame Generation di NVIDIA la richiede: se la usi, accendila e riavvia. => It's off. NVIDIA Frame Generation requires it: if you use that, turn it on and restart.
+È accesa, e può occupare un po' di memoria video. Con {0} la memoria video si è riempita: abbassa prima le texture; se non basta, prova una partita con questa voce spenta. => It's on, and it can take up some video memory. With {0} the video memory filled up: lower the textures first; if that isn't enough, try a session with this setting off.
+È accesa, e può occupare un po' di memoria video. Con {0} la memoria video si è riempita: abbassa prima le texture; se non basta, prova una partita con questa voce spenta. Senza, la Frame Generation non funziona. => It's on, and it can take up some video memory. With {0} the video memory filled up: lower the textures first; if that isn't enough, try a session with this setting off. Without it, Frame Generation doesn't work.
 Pulizia della memoria => Memory cleaning
 È acceso {0}: svuota la memoria in cui Windows tiene pronti i file, che così vanno riletti dal disco. Se la RAM ti basta, prova a giocare senza. => {0} is running: it empties the memory where Windows keeps files ready, so they have to be read from the drive again. If you have enough RAM, try playing without it.
 Aggiornamenti di Windows => Windows updates

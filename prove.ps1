@@ -82,6 +82,8 @@ function Foto([array]$righe) { $f = @{}; foreach ($r in $righe) { $f[$r[0]] = [p
 
 try {
     if ($Parte -eq 'funzioni') {
+    $impegno = { param($pct, $paging) [pscustomobject]@{ Libera = 8; ImpegnataGB = [math]::Round(61.3 * $pct / 100, 1); MassimoGB = 61.3; Impegno = $pct; PagingGB = $paging } }
+    $vramPiena = @([pscustomobject]@{ Titolo = 'X'; Freno = 'memoria video' })
     'Lingua'
     Prova 'ogni testo del motore ha la sua versione inglese' {
         Add-Type -Path "$qui\src\Lingua.cs"; $L = [PlayHush.Lingua]; $L::Carica([IO.File]::ReadAllText("$qui\src\Inglese.txt")); $L::Scegli('en')
@@ -98,13 +100,15 @@ try {
             # E quello che nasce mettendo insieme più pezzi
             $nv = @{ $NvVSync = $VSyncNo; $NvGsync = 1; $NvVrr = 1; $NvLatenza = 1; $NvCache = 1024; $NvTexture = 20; $NvPotenza = 1; $NvDlss = 1 }
             $r = @(Consigli-Nvidia $nv 144; Consigli-Nvidia @{} 60; Avvisi-Schermo 240 $nv $true 120 ([pscustomobject]@{ Titolo = 'X'; Presentazione = 'Composed: Flip' })); foreach ($x in $r) { foreach ($k in 'Nome', 'Testo', 'Ora', 'Dopo') { [void]$L::T("$($x.$k)") } }
-            foreach ($n in 'scheda video', 'processore', 'memoria video', 'misto', 'limite 60', 'limite 120 RivaTuner', 'limite 120 nel Pannello NVIDIA', 'limite 144 dello schermo') { $s = Spiega-Freno ([pscustomobject]@{ Freno = $n }); [void]$L::T($s.Nome); [void]$L::T($s.Testo) }
-            foreach ($x in @(Righe-Partita ([pscustomobject]@{ FpsMedi = 90.5; Fps1Low = 60; FpsVeri = 45; ScattiAlMinuto = 1.5; FotogrammaPeggioreMs = 40; WattMedi = 100; OccupazioneVideo = 90; LimiteWattMinimo = 220; GradiMassimi = 60; RamLiberaMinimaGB = 3; MemoriaVideoMassimaGB = 9; RamPiena = 'a 1 GB'; Controller = '21:07' }))) { [void]$L::T($x) }
+            foreach ($n in 'scheda video', 'processore', 'memoria video', 'misto', 'limite 60', 'limite 120 RivaTuner', 'limite 120 nel Pannello NVIDIA', 'limite 144 dello schermo', 'limite 60 nel profilo NVIDIA del gioco', 'limite 60 nel profilo RivaTuner del gioco') { $s = Spiega-Freno ([pscustomobject]@{ Freno = $n }); [void]$L::T($s.Nome); [void]$L::T($s.Testo) }
+            foreach ($x in @(Righe-Partita ([pscustomobject]@{ FpsMedi = 90.5; Fps1Low = 60; FpsVeri = 45; ScattiAlMinuto = 1.5; FotogrammaPeggioreMs = 40; WattMedi = 100; OccupazioneVideo = 90; LimiteWattMinimo = 220; GradiMassimi = 60; RamLiberaMinimaGB = 3; MemoriaVideoMassimaGB = 9; RamPiena = 'a 1 GB'; Controller = '21:07'; MemoriaImpegnataMassima = 96; Overlay = 'overlay NVIDIA' }))) { [void]$L::T($x) }
             foreach ($x in 'Bilanciamento: a 1 usava 3 thread, ora cede il passo al gioco', 'Bilanciamento: a 1 usava 3 thread, ora cede il passo al gioco e resta su 2 core') { [void]$L::T($x) }
             [void]$L::T((Testo-Disco ([pscustomobject]@{ Nome = 'X'; Lettera = 'X'; Scollegamenti = 1; Errori = 3; Ultimo = Get-Date })))
             foreach ($x in 1, 4) { [void]$L::T((Testo-Disco ([pscustomobject]@{ Nome = 'X'; Lettera = 'X'; Scollegamenti = 1; Errori = 0; Ultimo = Get-Date; Rientro = $x }))) }
             foreach ($x in @{ N = 'NVDisplay.Container'; G = 6.2 }, @{ N = 'nvcontainer'; G = 3 }, @{ N = 'nvcontainer'; G = 0.01 }) { [void]$L::T((Voce-Scritture @([pscustomobject]@{ Nome = $x.N; GBOra = $x.G }) '621.47').Testo) }
-            foreach ($x in 'video', 'blu', 'hardware', 'corretto', 'spento') { $s = Voci-Stabilita @([pscustomobject]@{ Tipo = $x; Ora = Get-Date }); [void]$L::T($s.Nome); [void]$L::T($s.Testo) }; foreach ($s in @(Voci-Stabilita @())) { [void]$L::T($s.Nome); [void]$L::T($s.Testo) }
+            foreach ($x in 'video', 'blu', 'hardware', 'corretto', 'spento', 'memoria') { $s = Voci-Stabilita @([pscustomobject]@{ Tipo = $x; Ora = Get-Date }); [void]$L::T($s.Nome); [void]$L::T($s.Testo) }; foreach ($s in @(Voci-Stabilita @())) { [void]$L::T($s.Nome); [void]$L::T($s.Testo) }
+            foreach ($s in (Voci-Stabilita @([pscustomobject]@{ Tipo = 'memoria'; Ora = Get-Date; Chi = 'X' })), (Voce-Impegno (& $impegno 95 24) $true), (Voce-Impegno (& $impegno 95 0) $true), (Voce-Impegno (& $impegno 40 0) $false), (Voce-Hags 0 'GeForce RTX 4070' 12 @()), (Voce-Hags 1 'GeForce RTX 4060' 8 $vramPiena), (Voce-Hags 1 'GeForce RTX 3060 Ti' 8 $vramPiena)) { Vero $s.Testo 'voce mancante'; [void]$L::T($s.Nome); [void]$L::T($s.Testo) }
+            [void]$L::T('Memoria impegnata quasi al massimo: 58,1 GB su 61,3. Se finisce, il gioco può chiudersi: chiudi un programma pesante')
             foreach ($x in 'È acceso ISLC: svuota la memoria in cui Windows tiene pronti i file, che così vanno riletti dal disco. Se la RAM ti basta, prova a giocare senza.', 'In pausa fino alle 21:07', 'Messa in pausa fino alle 21:07', 'In gioco: X, 98 FPS', 'Controllo PC: un avviso', 'Controllo PC: 2 avvisi') { [void]$L::T($x) }
             Uguale $L::T('X: 30 minuti, 37,1 FPS veri, 73,5 con quelli generati. Cosa frenava: forse il processore. Controller scollegato alle 21:07. Tra 60 secondi riapro i programmi chiusi') "X: 30 minutes, 37.1 real FPS, 73.5 including generated ones. What held it back: maybe the processor. Controller disconnected at 21:07. I'll reopen the closed programs in 60 seconds"
             $resto = @($L::Mancanti.Keys | Where-Object { $_ -cnotmatch '^(X|ISLC|X \(X|nvcontainer|NVDisplay\.Container|a 1 GB|a 1|7+|intervalloSecondi|bilanciamento\.coreConcessi)$' }); Uguale ($resto -join ' | ') '' 'senza traduzione:'
@@ -378,7 +382,33 @@ try {
         Uguale (Voci-Stabilita @(& $x 'spento')).Esito 'info' 'uno solo:'; Uguale (Voci-Stabilita @((& $x 'spento'), (& $x 'spento' 9))).Esito 'attenzione'; Uguale (Voci-Stabilita @(& $x 'corretto')).Esito 'info'; Uguale (Voci-Stabilita @(& $x 'blu')).Esito 'attenzione'
         Uguale (@(Pulitori-Accesi @('explorer', 'Intelligent standby list cleaner ISLC', 'memreduct')) | Sort-Object) @('ISLC', 'Mem Reduct'); Uguale @(Pulitori-Accesi @('explorer', 'steam')).Count 0
     }
-    Prova 'stabilità: la lettura vera funziona ed è breve' { $t = Measure-Command { $script:letti = @(Eventi-Stabilita (Get-Date).AddDays(-7)) }; Vero ($t.TotalSeconds -lt 3) "$($t.TotalSeconds) secondi"; Uguale @($script:letti | Where-Object { $_.Tipo -notin 'video', 'hardware', 'corretto', 'blu', 'spento' -or $_.Ora -isnot [datetime] }).Count 0; $null = Riavvio-InSospeso }
+    Prova 'stabilità: la lettura vera funziona ed è breve' { $t = Measure-Command { $script:letti = @(Eventi-Stabilita (Get-Date).AddDays(-7)) }; Vero ($t.TotalSeconds -lt 3) "$($t.TotalSeconds) secondi"; Uguale @($script:letti | Where-Object { $_.Tipo -notin 'video', 'hardware', 'corretto', 'blu', 'spento', 'memoria' -or $_.Ora -isnot [datetime] }).Count 0; $null = Riavvio-InSospeso }
+    Prova 'memoria impegnata: avvisa solo quando lo spazio manca davvero' {
+        Uguale @(Voce-Impegno (& $impegno 89 24) $true).Count 0 'normale:'; Uguale (Voce-Impegno (& $impegno 95 24) $true).Esito 'info'
+        Uguale (Voce-Impegno (& $impegno 40 0) $false).Esito 'info' 'paging spento e basta:'; Uguale (Voce-Impegno (& $impegno 40 0) $true).Esito 'attenzione'; Uguale (Voce-Impegno (& $impegno 95 0) $false).Esito 'attenzione'
+        $m = Stato-Memoria; Vero ($m.MassimoGB -gt 0 -and $m.ImpegnataGB -gt 0 -and $m.ImpegnataGB -le $m.MassimoGB -and $m.Impegno -ge 0 -and $m.Impegno -le 100 -and $m.Libera -gt 0) "$m"
+        $x = "<Event><UserData><M xmlns='x'><ProcessInfo>$(foreach ($p in @('b.exe', 2), @('a.exe', 1), @('a.exe', 2), @('', 0)) { "<P><Name>$($p[0])</Name><CommitCharge>$($p[1] * 1GB)</CommitCharge></P>" })</ProcessInfo></M></UserData></Event>"
+        Uguale (Chi-Occupava $x) 'a 3 GB, b 2 GB'; Uguale (Chi-Occupava '<Event><System/></Event>') ''
+        $o = Get-Date; $r = @(Voci-Stabilita @([pscustomobject]@{ Tipo = 'memoria'; Ora = $o; Chi = 'a 3 GB' }, [pscustomobject]@{ Tipo = 'memoria'; Ora = $o.AddHours(-1); Chi = '' })); Uguale $r[0].Esito 'attenzione'; Vero ($r[0].Testo -like '*2 volte*Ne tenevano di più: a 3 GB.') $r[0].Testo
+    }
+    Prova 'in partita la memoria impegnata si dice una volta sola, e non per un picco' {
+        $g = Nuova-Partita ([pscustomobject]@{ Id = -5; Nome = 'x'; Percorso = '' }); $g.Modo = 'attiva'; $script:Fatto = @{}
+        foreach ($n in 97, 80, 96) { Controlla-Impegno $g (& $impegno $n 24) }; Uguale $script:Fatto.Count 0 'un picco solo:'
+        Controlla-Impegno $g (& $impegno 95 24); Uguale $script:Fatto.ram.Esito 'attenzione'; $script:Fatto = @{}; Controlla-Impegno $g (& $impegno 99 24); Uguale $script:Fatto.Count 0; Uguale (Massimo $g.Impegno) 99
+        Uguale @(@(Righe-Partita ([pscustomobject]@{ MemoriaImpegnataMassima = '89' })) -like 'Memoria impegnata*').Count 0; Uguale @(@(Righe-Partita ([pscustomobject]@{ MemoriaImpegnataMassima = '96' })) -like 'Memoria impegnata*96%*').Count 1
+    }
+    Prova 'HAGS: ne parla solo se cambia qualcosa' {
+        Uguale ([PlayHush.Hags]::Stato(3)) 1; Uguale ([PlayHush.Hags]::Stato(1)) 0; Uguale ([PlayHush.Hags]::Stato(2)) -1 'non supportata:'; Uguale ([PlayHush.Hags]::Leggi('scheda che non esiste')) -1
+        $quante = { param($s, $n, $gb, $p) @(Voce-Hags $s $n $gb $p).Count }
+        Uguale (& $quante 1 'NVIDIA GeForce RTX 4070 SUPER' 12 $vramPiena) 0; Uguale (& $quante 1 'NVIDIA GeForce RTX 4060' 8 @()) 0 'memoria mai piena:'; Uguale (& $quante 0 'NVIDIA GeForce RTX 3080' 10 $vramPiena) 0; Uguale (& $quante -1 'NVIDIA GeForce RTX 4060' 8 $vramPiena) 0
+        Vero ((Voce-Hags 0 'NVIDIA GeForce RTX 5070 Laptop GPU' 8 @()).Testo -like 'È spenta.*'); Vero ((Voce-Hags 1 'NVIDIA GeForce RTX 4060' 8 $vramPiena).Testo -like '*Frame Generation non funziona.') 'RTX 4060'; Vero ((Voce-Hags 1 'NVIDIA GeForce RTX 3070' 8 $vramPiena).Testo -notlike '*Frame Generation*') 'RTX 3070'
+    }
+    Prova 'overlay: un sospetto prudente, una volta per gioco e solo senza altre cause' {
+        $rg = { param($s, $fr = 'scheda video', $ram = '', $imp = 50) [pscustomobject]@{ Gioco = 'A'; ScattiAlMinuto = $s; Freno = $fr; RamPiena = $ram; MemoriaImpegnataMassima = $imp; Overlay = '' } }; $nomi = 'explorer', 'RTSS', 'Discord'
+        Uguale (Sospetto-Overlay (& $rg 12) @() $nomi) 'Discord, RivaTuner'; Uguale (Sospetto-Overlay (& $rg 12) @() @('explorer')) '' 'nessun overlay:'
+        foreach ($r in (& $rg 4), (& $rg 12 'processore'), (& $rg 12 'memoria video'), (& $rg 12 ''), (& $rg 12 'misto' 'x 9 GB'), (& $rg 12 'misto' '' 93)) { Uguale (Sospetto-Overlay $r @() $nomi) '' "$r" }
+        Uguale (Sospetto-Overlay (& $rg 12) @([pscustomobject]@{ Gioco = 'A'; Overlay = 'Discord' }) $nomi) '' 'già detto:'; Vero (Sospetto-Overlay (& $rg 12) @([pscustomobject]@{ Gioco = 'B'; Overlay = 'Discord' }) $nomi) 'un altro gioco'
+    }
     Prova 'la pausa a tempo finisce da sola, quella normale no' {
         & {
             $albero = [Management.Automation.Language.Parser]::ParseFile("$qui\ciclo.ps1", [ref]$null, [ref]$null)
@@ -553,6 +583,12 @@ try {
         }
         Uguale (Segnato-Controller 'VID_0000&PID_0000') $false
     }
+    Prova 'i collegamenti interni dei README portano a un titolo che esiste' {
+        foreach ($f in 'README.md', 'README.en.md') {
+            $testo = [IO.File]::ReadAllText("$qui\$f"); $titoli = @([regex]::Matches($testo, '(?m)^#{1,6} (.+?)\s*$') | ForEach-Object { ($_.Groups[1].Value.ToLowerInvariant() -replace '[^\p{L}\p{N}\- _]' -replace ' ', '-') })
+            foreach ($m in [regex]::Matches($testo, '(?:href="|\]\()#([^")]+)')) { Vero ($titoli -contains [uri]::UnescapeDataString($m.Groups[1].Value)) "$f`: #$($m.Groups[1].Value)" }
+        }
+    }
     Prova 'le novità di questa versione sono scritte' { Vero ([IO.File]::ReadAllText("$qui\NOVITA.md") -match "(?m)^## $([regex]::Escape($Versione))\s*$") "manca «## $Versione» in NOVITA.md" }
     Prova 'FPS, 1% low e scatti giusti su dati noti' {
         $r = @('Application,SwapChainAddress,MsBetweenPresents') + @(1..990 | ForEach-Object { 'g.exe,0x1,10.0' }) + @(1..10 | ForEach-Object { 'g.exe,0x1,50.0' }) + @(1..5 | ForEach-Object { 'g.exe,0x2,500' }) + 'g.exe,0x1,NA', 'g.exe,0x1'
@@ -583,6 +619,15 @@ try {
         Uguale (Trova-Freno (& $camp 98 87) (& $conta 118.1 0.9) $lim) 'limite 120 RivaTuner'; Uguale (Trova-Freno (& $camp 55 98) (& $conta 60 0.4) @()) 'limite 60'
         Uguale (Trova-Freno (& $camp 100 4) (& $conta 120 0.4) @()) 'scheda video' 'scheda piena che fa per caso 120 FPS'
         Uguale (Trova-Freno (& $camp 70 20 45) (& $conta 90) @()) 'processore' 'fotogrammi generati'; Uguale (Trova-Freno (& $camp 70 20) (& $conta 93) @()) 'misto'; Uguale (Trova-Freno $null $null @()) ''
+    }
+    Prova 'il limite del singolo gioco vince su quello globale, e dice dove sta' {
+        $dice = { param($l) (@($l) | ForEach-Object { "$($_.Fps) $($_.Dove)" }) -join ', ' }
+        Uguale (& $dice (Limiti-Fps @{ $NvLimite = 138 } 120 0 @{ $NvLimite = 60 } $null)) '60 nel profilo NVIDIA del gioco, 120 RivaTuner'
+        Uguale (& $dice (Limiti-Fps @{ $NvLimite = 138 } 120 0 @{ $NvVSync = 1 } 90)) '90 nel profilo RivaTuner del gioco, 138 nel Pannello NVIDIA'
+        Uguale @(Limiti-Fps @{ $NvLimite = 138 } 120 0 @{ $NvLimite = 0 } 0).Count 0 'zero nel gioco = nessun limite:'
+        Uguale (Trova-Freno (& $camp 60 90) (& $conta 59.8 5) @(Limiti-Fps $null 0 144 @{ $NvLimite = 60 })) 'limite 60 nel profilo NVIDIA del gioco'
+        Uguale (Limite-Profilo "[Framerate]`r`nLimit=141`r`nLimitDenominator=2`r`n[Altro]`r`nLimit=9") 70; Uguale (Limite-Profilo "[Framerate]`r`nLimit=0" $null) 0; Vero ($null -eq (Limite-Profilo "[Hooking]`r`nEnableHooking=1" $null)) 'voce assente: vale il limite globale'
+        $n = Leggi-NvidiaGioco 'C:\non\esiste\playhush-prova.exe'; Vero ($null -eq $n.Gioco) 'gioco inventato'; Uguale "$($n.Globale.Count)" "$((Leggi-Nvidia).Count)" 'voci globali'
     }
     Prova 'gli FPS veri si distinguono da quelli generati, e solo se il dato è completo' {
         $t = 'SwapChainAddress,MsBetweenPresents,MsGPUBusy,MsCPUBusy,MsBetweenSimulationStart'

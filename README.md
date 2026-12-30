@@ -23,7 +23,7 @@
   &nbsp;·&nbsp;
   <a href="#-a-cosa-serve">A cosa serve</a>
   &nbsp;·&nbsp;
-  <a href="#-novità-della-62">Novità</a>
+  <a href="#-novità">Novità</a>
   &nbsp;·&nbsp;
   <a href="#-anteprima">Anteprima</a>
   &nbsp;·&nbsp;
@@ -60,7 +60,16 @@
 
 **Quanti FPS aspettarsi.** Più il PC è occupato, più si sente la differenza. A PC libero gli FPS sono già quelli che la tua scheda video può dare, e PlayHush resta di guardia per conservarli. [Qui ci sono tutte le misure](#-quanto-serve-davvero).
 
-## 🆕 Novità della 6.3
+## 🆕 Novità
+
+**Nella 6.4:**
+
+- **Memoria impegnata:** RAM e file di paging possono finire insieme anche con della RAM libera, e allora i programmi si chiudono da soli. Controllo PC dice se Windows l'ha segnalato negli ultimi 7 giorni e chi ne teneva di più. In partita avvisa quando sta per succedere.
+- **Limiti di FPS del singolo gioco:** se il limite sta nel profilo NVIDIA o RivaTuner di quel gioco, il rapporto lo riconosce e dice dove toglierlo. Li legge soltanto.
+- **Pianificazione GPU (HAGS):** ne parla solo quando serve, cioè se è spenta su una scheda con la Frame Generation di NVIDIA, o se su una scheda fino a 8 GB una partita ha riempito la memoria video.
+- **Scatti senza una causa chiara:** il rapporto nomina, una volta per gioco, i programmi aperti che possono disegnare sopra al gioco. È un sospetto da provare, non una diagnosi.
+
+**Dalla 6.3:**
 
 - **Menu più utile vicino all'orologio:** clic destro sull'icona e vedi il gioco in corso con gli FPS, apri l'ultima partita o Controllo PC, cambi modo.
 - **Pausa di un'ora:** poi PlayHush riprende da solo. Oppure resta in pausa finché non riprendi tu.
@@ -140,6 +149,7 @@ Tutte le versioni sono in [NOVITA.md](NOVITA.md).
 - **Dischi USB:** avvisa se il disco dei giochi si è scollegato o ha dato errori negli ultimi 7 giorni, anche quando avvii un gioco che sta lì sopra. Dice anche se è tornato da solo in pochi secondi.
 - **Scritture del driver NVIDIA:** avvisa se il driver scrive GB all'ora sull'SSD invece dei soliti MB, con qualsiasi versione.
 - **Stabilità:** legge dal registro eventi di Windows blocchi del driver video, schermate blu, errori hardware e spegnimenti improvvisi degli ultimi 7 giorni. Lo fa solo quando apri la pagina.
+- **Memoria impegnata:** avvisa se RAM e file di paging insieme sono quasi finiti, adesso o negli ultimi 7 giorni.
 - **Resto del PC:** RAM senza EXPO o XMP, Resizable BAR spento, scheda in uno slot lento, dischi pieni.
 
 **Controlla la scheda video**
@@ -152,7 +162,7 @@ Tutte le versioni sono in [NOVITA.md](NOVITA.md).
 - **Cosa frenava:** a fine partita dice se era la scheda video, il processore, la memoria video o un limite di FPS, con un solo consiglio.
 - **Prima e dopo:** scrivi cosa hai cambiato, rigiochi, e confronta. Se la differenza è troppo piccola, lo dice.
 - **Fotogrammi generati:** con PresentMon 2.4 o più recente separa gli FPS veri da quelli della Frame Generation, nei giochi che usano NVIDIA Reflex.
-- **RAM:** se durante la partita sta per finire, avvisa e dice quali programmi ne usano di più.
+- **RAM:** se durante la partita sta per finire, avvisa e dice quali programmi ne usano di più. Controlla anche la memoria impegnata, che può finire prima.
 - **Controller:** se si scollega mentre giochi, il rapporto dice a che ora. Vale per quelli via cavo USB o con ricevitore USB.
 - **Con e senza:** in modo *Alterna* interviene una partita sì e una no, poi confronta. Se la differenza non c'è, lo scrive.
 
@@ -198,7 +208,7 @@ flowchart LR
 
 **Come evita problemi con gli anti-cheat.** Non apre e non modifica il processo del gioco: legge nome, percorso e tempi dagli elenchi di Windows. L'unica eccezione è un programma già frenato che poi si rivela un gioco: gli ridà ciò che gli aveva tolto. Non è una garanzia contro ogni anti-cheat, ma è la scelta più prudente.
 
-**Come tratta le impostazioni NVIDIA.** Le chiede al driver e guarda quelle globali: se hai cambiato qualcosa per un singolo gioco, lì vale quello. Le scrive solo dopo «Applica» e la tua conferma, e solo quelle dell'elenco: mai il DLSS, mai i profili dei giochi, mai durante una partita. I valori di prima restano in `nvidia-prima.json` finché non premi «Torna a prima». Non serve essere amministratore.
+**Come tratta le impostazioni NVIDIA.** Le chiede al driver e guarda quelle globali: se hai cambiato qualcosa per un singolo gioco, lì vale quello. Del profilo di un gioco legge solo il limite di FPS, per dirti dove sta. Le scrive solo dopo «Applica» e la tua conferma, e solo quelle dell'elenco: mai il DLSS, mai i profili dei giochi, mai durante una partita. I valori di prima restano in `nvidia-prima.json` finché non premi «Torna a prima». Non serve essere amministratore.
 
 **Cosa non fa, di proposito.** Niente pulizia della memoria standby, timer di sistema, core assegnati al gioco, priorità alta al gioco o protezioni di Windows spente. Sono trucchi diffusi, ma senza una misura che ne mostri il vantaggio possono anche peggiorare le cose.
 

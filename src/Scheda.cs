@@ -108,4 +108,45 @@ namespace PlayHush
                 catch (Exception) { scheda = IntPtr.Zero; return null; }
         }
     }
+
+    // Pianificazione GPU con accelerazione hardware (HAGS), chiesta al driver. Nel registro la voce può mancare anche quando è accesa.
+    public static class Hags
+    {
+        [StructLayout(LayoutKind.Sequential)] struct Voce { public uint Id, LuidBasso; public int LuidAlto; public uint Uscite; public int Presente; }
+        [StructLayout(LayoutKind.Sequential)] struct Elenco { public uint Quante; public IntPtr Voci; }
+        [StructLayout(LayoutKind.Sequential)] struct Domanda { public uint Id; public int Tipo; public IntPtr Dati; public uint Misura; }
+        [DllImport("gdi32.dll")] static extern int D3DKMTEnumAdapters2(ref Elenco e);
+        [DllImport("gdi32.dll")] static extern int D3DKMTQueryAdapterInfo(ref Domanda d);
+        [DllImport("gdi32.dll")] static extern int D3DKMTCloseAdapter(ref uint id);
+
+        // Bit 0 = la scheda la supporta, bit 1 = è accesa. Se non la supporta non c'è niente da dire
+        public static int Stato(int valore) { return (valore & 1) == 0 ? -1 : (valore >> 1) & 1; }
+
+        // 1 = accesa, 0 = spenta, -1 = non supportata o non si sa. «nome» è la scheda che interessa
+        public static int Leggi(string nome)
+        {
+            if (string.IsNullOrEmpty(nome)) return -1;
+            var e = new Elenco(); IntPtr dati = IntPtr.Zero; int passo = Marshal.SizeOf(typeof(Voce)), trovata = -1;
+            try
+            {
+                if (D3DKMTEnumAdapters2(ref e) != 0 || e.Quante == 0) return -1;
+                e.Voci = Marshal.AllocHGlobal(passo * (int)e.Quante); dati = Marshal.AllocHGlobal(4096);
+                if (D3DKMTEnumAdapters2(ref e) != 0) return -1;
+                for (int i = 0; i < e.Quante; i++)
+                {
+                    uint id = ((Voce)Marshal.PtrToStructure(IntPtr.Add(e.Voci, i * passo), typeof(Voce))).Id;
+                    Marshal.Copy(new byte[4096], 0, dati, 4096); var d = new Domanda { Id = id, Tipo = 8, Dati = dati, Misura = 2080 };   // KMTQAITYPE_ADAPTERREGISTRYINFO: comincia con il nome
+                    if (trovata < 0 && D3DKMTQueryAdapterInfo(ref d) == 0 && (Marshal.PtrToStringUni(dati) ?? "").IndexOf(nome, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        Marshal.WriteInt32(dati, 0); d = new Domanda { Id = id, Tipo = 70, Dati = dati, Misura = 4 };   // KMTQAITYPE_WDDM_2_7_CAPS
+                        if (D3DKMTQueryAdapterInfo(ref d) == 0) trovata = Stato(Marshal.ReadInt32(dati));
+                    }
+                    D3DKMTCloseAdapter(ref id);
+                }
+                return trovata;
+            }
+            catch (EntryPointNotFoundException) { return -1; }   // Windows vecchio
+            finally { if (e.Voci != IntPtr.Zero) Marshal.FreeHGlobal(e.Voci); if (dati != IntPtr.Zero) Marshal.FreeHGlobal(dati); }
+        }
+    }
 }

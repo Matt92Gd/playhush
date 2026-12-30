@@ -38,7 +38,16 @@
 
 **How many FPS to expect.** The busier your PC is, the more you feel the difference. On an idle PC the FPS are already what your graphics card can give, and PlayHush stays on guard to keep them. [Here are all the measurements](#-how-much-it-really-helps).
 
-## 🆕 What's new in 6.3
+## 🆕 What's new
+
+**In 6.4:**
+
+- **Committed memory:** RAM and page file can run out together even with some RAM still free, and then programs close on their own. The PC check tells you whether Windows reported it in the last 7 days and what was holding the most. During a session it warns you when it's about to happen.
+- **Per-game FPS limits:** if the limit sits in that game's NVIDIA or RivaTuner profile, the report recognizes it and says where to remove it. It only reads them.
+- **GPU scheduling (HAGS):** mentioned only when it matters, that is if it's off on a card with NVIDIA Frame Generation, or if a session filled the video memory of a card with up to 8 GB.
+- **Stutters with no clear cause:** the report names, once per game, the open programs that can draw over the game. It's a hunch to test, not a diagnosis.
+
+**Since 6.3:**
 
 - **A more useful tray menu:** right-click the icon to see the current game with its FPS, open your last session or the PC check, and change mode.
 - **One-hour pause:** then PlayHush resumes on its own. Or it stays paused until you resume it.
@@ -110,6 +119,7 @@
 - **USB drives:** warns if the drive with your games disconnected or gave errors in the last 7 days, and says if it came back on its own within seconds.
 - **NVIDIA driver writes:** warns if the driver writes GB per hour to your SSD instead of the usual MB, whatever its version.
 - **Stability:** reads graphics driver crashes, blue screens, hardware errors and sudden shutdowns of the last 7 days from the Windows event log. Only when you open the page.
+- **Committed memory:** warns if RAM and page file together are almost used up, now or in the last 7 days.
 - **Rest of the PC:** RAM without EXPO or XMP, Resizable BAR off, card in a slow slot, full drives.
 
 **Checks the graphics card**
