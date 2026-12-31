@@ -1,7 +1,7 @@
 ﻿# PlayHush: funzioni. Questo file non fa niente da solo: lo caricano il programma (con ciclo.ps1) e prove.ps1.
 # Regola fissa: il processo del gioco non viene MAI aperto né modificato. ID, nome, percorso e tempi si leggono da Windows (WMI).
 
-$Versione = '6.4.0'
+$Versione = '6.5.0'
 
 # ---------- Configurazione ----------
 
@@ -887,6 +887,17 @@ function Conti-Fotogrammi([double[]]$ms) {
     [pscustomobject]@{ Fps = [math]::Round(1000 * $o.Count / $tot, 1); Low1 = [math]::Round(1000 * $n / $lenti, 1); PeggioreMs = [math]::Round($o[0], 1); Dispersione = 100 * ($o[[int][math]::Floor($o.Count * 0.25)] - $o[[int][math]::Floor($o.Count * 0.75)]) / $o[[int]($o.Count / 2)]; ScattiAlMinuto = [math]::Round($scatti / ($tot / 60000), 2) }
 }
 
+# Andatura: gli FPS contati secondo per secondo, e tra quali valori stanno per 8 secondi su 10. Dice quanto cambiano di ritmo,
+# che medi e 1% low non dicono: quelli misurano i singoli fotogrammi lenti. Si calcola a partita finita, sui fotogrammi già letti
+function Andatura([double[]]$ms) {
+    if (-not $ms -or $ms.Count -lt 100) { return $null }
+    $fps = New-Object Collections.Generic.List[double]; $t = 0.0; $n = 0
+    foreach ($x in $ms) { $t += $x; $n++; if ($t -ge 1000) { $fps.Add(1000 * $n / $t); $t = 0.0; $n = 0 } }
+    if ($fps.Count -lt 30) { return $null }   # meno di mezzo minuto non racconta una partita
+    $fps.Sort()
+    [pscustomobject]@{ Bassi = [math]::Round($fps[[int][math]::Floor($fps.Count * 0.1)]); Alti = [math]::Round($fps[[int][math]::Floor($fps.Count * 0.9)]) }
+}
+
 # Limiti di FPS conosciuti, dal più basso: RivaTuner, Pannello NVIDIA e, per ultimo, lo schermo.
 # Se il gioco ha un limite tutto suo vale quello, anche quando è zero: vuol dire «per questo gioco nessun limite»
 function Limiti-Fps($nv, $rivaTuner, $hz = 0, $nvGioco = $null, $rivaGioco = $null) {
@@ -1070,6 +1081,7 @@ function Righe-Partita($r) {
         $v = Numero $r.FpsVeri
         "FPS: $(& $n $r.FpsMedi) in media, $(& $n $r.Fps1Low) nell'1% più lento$(if ($v -and $v -lt (Numero $r.FpsMedi) * 0.8) { ". Quelli veri sono $(& $n $r.FpsVeri), gli altri li genera la scheda" })"
         "Scatti: $(& $n $r.ScattiAlMinuto) al minuto, il fotogramma peggiore è durato $(& $n $r.FotogrammaPeggioreMs) ms"
+        if ("$($r.FpsBassi)" -and "$($r.FpsAlti)") { "Andatura: per 8 secondi su 10 tra $($r.FpsBassi) e $($r.FpsAlti) FPS" }
     } else { 'FPS non misurati' }
     if ("$($r.WattMedi)") { "Scheda video: $(if ("$($r.OccupazioneVideo)") { "occupata al $($r.OccupazioneVideo)%, " })$(& $n $r.WattMedi) W in media su $(& $n $r.LimiteWattMinimo), massimo $(& $n $r.GradiMassimi) °C" }
     if ("$($r.RamLiberaMinimaGB)") { "Memoria: video fino a $(& $n $r.MemoriaVideoMassimaGB) GB, RAM libera scesa a $(& $n $r.RamLiberaMinimaGB) GB$(if ("$($r.RamPiena)") { " ($($r.RamPiena))" })" }
@@ -1116,14 +1128,14 @@ function Sospetto-Overlay($riga, $prima, $nomi) {
 
 function Finisci-Partita($g) {
     try { Chiudi-Misura $g } catch { Scrivi "  misura non chiusa: $($_.Exception.Message)" }
-    $c = Conti-Fotogrammi $g.Ms.ToArray(); $d = Diagnosi $g
+    $c = Conti-Fotogrammi $g.Ms.ToArray(); $d = Diagnosi $g; $passo = Andatura $g.Ms.ToArray()
     $pad = try { Scollegamenti-Controller $g.Inizio } catch { Scrivi "  controller non controllato: $($_.Exception.Message)"; '' }
     $riga = [pscustomobject][ordered]@{
         Inizio = $g.Inizio.ToString('yyyy-MM-dd HH:mm'); Gioco = $g.Nome; Modo = $g.Modo; Minuti = [math]::Round(((Get-Date) - $g.Inizio).TotalMinutes, 1)
         FpsMedi = $c.Fps; Fps1Low = $c.Low1; FotogrammaPeggioreMs = $c.PeggioreMs; ScattiAlMinuto = $c.ScattiAlMinuto; FotogrammiMisurati = $g.Ms.Count
         WattMedi = Media $g.Watt; LimiteWattMinimo = Minimo $g.Limite; GradiMassimi = Massimo $g.Gradi
         MemoriaVideoMassimaGB = Massimo $g.Video; MemoriaVideoGiocoGB = $g.PiccoGB; RamLiberaMinimaGB = Minimo $g.Ram; Titolo = $g.Titolo; Presentazione = $g.Presentazione
-        FpsVeri = $d.Veri; OccupazioneVideo = $d.Video; OccupazioneProcessore = $d.Processore; Freno = $d.Freno; RamPiena = $g.RamPiena; Controller = $pad; Nota = ''; MemoriaImpegnataMassima = Massimo $g.Impegno; Overlay = ''
+        FpsVeri = $d.Veri; OccupazioneVideo = $d.Video; OccupazioneProcessore = $d.Processore; Freno = $d.Freno; RamPiena = $g.RamPiena; Controller = $pad; Nota = ''; MemoriaImpegnataMassima = Massimo $g.Impegno; Overlay = ''; FpsBassi = $passo.Bassi; FpsAlti = $passo.Alti
     }
     try { $riga.Overlay = Sospetto-Overlay $riga @(if (Test-Path -LiteralPath $FilePartite) { Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8 }) (Get-Process).ProcessName } catch { Scrivi "  overlay non controllati: $($_.Exception.Message)" }
     Scrivi "  Rapporto di $($g.Titolo): $($riga.Minuti) minuti, $(if ($g.Modo -eq 'attiva') { 'con' } else { 'senza' }) interventi"
@@ -1184,6 +1196,29 @@ function Prima-Dopo($partite, $i) {
     $segni = @($esito | Where-Object Chiaro | ForEach-Object Segno | Select-Object -Unique)
     $dice = if (-not $segni) { 'differenza troppo piccola per dire che serve' } elseif ($segni.Count -gt 1) { 'da una parte meglio e dall''altra peggio' } else { "$(if ($esito[0].Poche) { 'sembra ' })$(if ($segni[0] -gt 0) { 'meglio' } else { 'peggio' })$(if ($esito[0].Poche) { ', ma serve almeno un''altra partita per parte' })" }
     "«$nota»: $dice. FPS da $($esito[0].Da) a $($esito[0].A), 1% più lento da $($esito[1].Da) a $($esito[1].A)."
+}
+
+# Un limite di FPS che il gioco regge quasi sempre, per chi vuole un'andatura costante. È solo un consiglio: non si scrive da nessuna parte.
+# Serve G-Sync che lavora davvero (senza, un limite sotto la frequenza dello schermo dà strappi: `$gsync` è il modo, 1 = solo a schermo
+# intero, e allora le partite passate dal compositore non contano), almeno due partite irregolari di fila dopo l'ultimo
+# cambiamento annotato, nessun limite già attivo e niente fotogrammi generati, che hanno un ritmo tutto loro.
+# Soglie provvisorie, in attesa di partite misurate: «irregolare» = i secondi lenti stanno a tre quarti di quelli veloci o meno;
+# sotto 40 FPS non si consiglia un limite, lì servono impostazioni più leggere
+function Consiglio-Limite($partite, $i, $gsync, $hz = 0) {
+    $ora = $partite[$i]; if (-not $gsync -or (Numero $ora.Minuti) -lt 5) { return '' }
+    $buone = @()
+    for ($k = $i; $k -ge 0 -and $buone.Count -lt 5; $k--) {
+        $p = $partite[$k]; if ($p.Gioco -ne $ora.Gioco) { continue }
+        $v = Numero $p.FpsVeri; $altra = "$($p.Freno)" -like 'limite *' -or ($v -and $v -lt (Numero $p.FpsMedi) * 0.8)
+        if ($altra -or -not (Numero $p.FpsBassi) -or -not (Numero $p.FpsAlti)) { if ($k -eq $i) { return '' }; break }
+        if ((Numero $p.Minuti) -ge 5) { $buone += $p }
+        if ("$($p.Nota)") { break }
+    }
+    if ($buone.Count -lt 2 -or @($buone | Where-Object { (Numero $_.FpsBassi) -gt (Numero $_.FpsAlti) * 0.75 }).Count) { return '' }
+    if ($gsync -eq 1 -and @($buone | Where-Object { $_.Presentazione -like 'Composed*' -and $_.Presentazione -notlike '*Independent*' }).Count) { return '' }
+    $lim = [int][math]::Floor((Mediana @($buone | ForEach-Object { Numero $_.FpsBassi }))); $alti = [math]::Round((Mediana @($buone | ForEach-Object { Numero $_.FpsAlti })))
+    if ($lim -lt 40 -or ($hz -and $lim -ge [math]::Floor($hz - $hz * $hz / 3600))) { return '' }
+    "Gli FPS oscillano molto nelle ultime $($buone.Count) partite: di solito vanno da $lim a $alti. Se i cambi di ritmo ti danno fastidio, prova un limite a $lim FPS nelle opzioni del gioco: l'ha retto per 9 secondi su 10. Prima scrivi una nota, così vedi il confronto."
 }
 
 # Chiave = inizio|gioco. Il testo finisce in un file che si apre con Excel: niente a capo e niente formule.

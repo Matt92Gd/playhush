@@ -40,7 +40,11 @@
 
 ## 🆕 What's new
 
-**In 6.4:**
+**In 6.5:**
+
+- **Pace:** the report shows the range the FPS stayed in for 8 seconds out of 10. If a game's pace keeps changing a lot with G-Sync for two sessions in a row, it suggests an FPS limit the game held almost all the time. It's a suggestion: PlayHush never writes it anywhere.
+
+**Since 6.4:**
 
 - **Committed memory:** RAM and page file can run out together even with some RAM still free, and then programs close on their own. The PC check tells you whether Windows reported it in the last 7 days and what was holding the most. During a session it warns you when it's about to happen.
 - **Per-game FPS limits:** if the limit sits in that game's NVIDIA or RivaTuner profile, the report recognizes it and says where to remove it. It only reads them.
@@ -129,6 +133,7 @@
 **Puts everything back and measures**
 - **Survives a power cut:** it writes to disk what it's about to change before doing it. If the power goes, it fixes things at the next start.
 - **Measured FPS:** average, 1% low and stutters, frame by frame.
+- **Pace:** the range the FPS stayed in for 8 seconds out of 10, and a suggested limit if the pace changes too much.
 - **What held it back:** after the session it says whether it was the graphics card, the processor, video memory or an FPS limit, with a single tip.
 - **Before and after:** write down what you changed, play again, and it compares. If the difference is too small, it says so.
 - **Generated frames:** separates real FPS from Frame Generation ones, in games that use NVIDIA Reflex.

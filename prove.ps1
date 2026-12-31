@@ -83,6 +83,7 @@ function Foto([array]$righe) { $f = @{}; foreach ($r in $righe) { $f[$r[0]] = [p
 try {
     if ($Parte -eq 'funzioni') {
     $impegno = { param($pct, $paging) [pscustomobject]@{ Libera = 8; ImpegnataGB = [math]::Round(61.3 * $pct / 100, 1); MassimoGB = 61.3; Impegno = $pct; PagingGB = $paging } }
+    $passo = { param($b, $a, $nota = '', $fr = 'processore', $min = 30, $veri = '') [pscustomobject]@{ Gioco = 'A'; Minuti = "$min"; FpsMedi = '90'; FpsVeri = "$veri"; FpsBassi = "$b"; FpsAlti = "$a"; Freno = $fr; Nota = $nota } }
     $vramPiena = @([pscustomobject]@{ Titolo = 'X'; Freno = 'memoria video' })
     'Lingua'
     Prova 'ogni testo del motore ha la sua versione inglese' {
@@ -101,13 +102,14 @@ try {
             $nv = @{ $NvVSync = $VSyncNo; $NvGsync = 1; $NvVrr = 1; $NvLatenza = 1; $NvCache = 1024; $NvTexture = 20; $NvPotenza = 1; $NvDlss = 1 }
             $r = @(Consigli-Nvidia $nv 144; Consigli-Nvidia @{} 60; Avvisi-Schermo 240 $nv $true 120 ([pscustomobject]@{ Titolo = 'X'; Presentazione = 'Composed: Flip' })); foreach ($x in $r) { foreach ($k in 'Nome', 'Testo', 'Ora', 'Dopo') { [void]$L::T("$($x.$k)") } }
             foreach ($n in 'scheda video', 'processore', 'memoria video', 'misto', 'limite 60', 'limite 120 RivaTuner', 'limite 120 nel Pannello NVIDIA', 'limite 144 dello schermo', 'limite 60 nel profilo NVIDIA del gioco', 'limite 60 nel profilo RivaTuner del gioco') { $s = Spiega-Freno ([pscustomobject]@{ Freno = $n }); [void]$L::T($s.Nome); [void]$L::T($s.Testo) }
-            foreach ($x in @(Righe-Partita ([pscustomobject]@{ FpsMedi = 90.5; Fps1Low = 60; FpsVeri = 45; ScattiAlMinuto = 1.5; FotogrammaPeggioreMs = 40; WattMedi = 100; OccupazioneVideo = 90; LimiteWattMinimo = 220; GradiMassimi = 60; RamLiberaMinimaGB = 3; MemoriaVideoMassimaGB = 9; RamPiena = 'a 1 GB'; Controller = '21:07'; MemoriaImpegnataMassima = 96; Overlay = 'overlay NVIDIA' }))) { [void]$L::T($x) }
+            foreach ($x in @(Righe-Partita ([pscustomobject]@{ FpsMedi = 90.5; Fps1Low = 60; FpsVeri = 45; ScattiAlMinuto = 1.5; FotogrammaPeggioreMs = 40; WattMedi = 100; OccupazioneVideo = 90; LimiteWattMinimo = 220; GradiMassimi = 60; RamLiberaMinimaGB = 3; MemoriaVideoMassimaGB = 9; RamPiena = 'a 1 GB'; Controller = '21:07'; MemoriaImpegnataMassima = 96; Overlay = 'overlay NVIDIA'; FpsBassi = 62; FpsAlti = 118 }))) { [void]$L::T($x) }
             foreach ($x in 'Bilanciamento: a 1 usava 3 thread, ora cede il passo al gioco', 'Bilanciamento: a 1 usava 3 thread, ora cede il passo al gioco e resta su 2 core') { [void]$L::T($x) }
             [void]$L::T((Testo-Disco ([pscustomobject]@{ Nome = 'X'; Lettera = 'X'; Scollegamenti = 1; Errori = 3; Ultimo = Get-Date })))
             foreach ($x in 1, 4) { [void]$L::T((Testo-Disco ([pscustomobject]@{ Nome = 'X'; Lettera = 'X'; Scollegamenti = 1; Errori = 0; Ultimo = Get-Date; Rientro = $x }))) }
             foreach ($x in @{ N = 'NVDisplay.Container'; G = 6.2 }, @{ N = 'nvcontainer'; G = 3 }, @{ N = 'nvcontainer'; G = 0.01 }) { [void]$L::T((Voce-Scritture @([pscustomobject]@{ Nome = $x.N; GBOra = $x.G }) '621.47').Testo) }
             foreach ($x in 'video', 'blu', 'hardware', 'corretto', 'spento', 'memoria') { $s = Voci-Stabilita @([pscustomobject]@{ Tipo = $x; Ora = Get-Date }); [void]$L::T($s.Nome); [void]$L::T($s.Testo) }; foreach ($s in @(Voci-Stabilita @())) { [void]$L::T($s.Nome); [void]$L::T($s.Testo) }
             foreach ($s in (Voci-Stabilita @([pscustomobject]@{ Tipo = 'memoria'; Ora = Get-Date; Chi = 'X' })), (Voce-Impegno (& $impegno 95 24) $true), (Voce-Impegno (& $impegno 95 0) $true), (Voce-Impegno (& $impegno 40 0) $false), (Voce-Hags 0 'GeForce RTX 4070' 12 @()), (Voce-Hags 1 'GeForce RTX 4060' 8 $vramPiena), (Voce-Hags 1 'GeForce RTX 3060 Ti' 8 $vramPiena)) { Vero $s.Testo 'voce mancante'; [void]$L::T($s.Nome); [void]$L::T($s.Testo) }
+            $t = Consiglio-Limite @((& $passo 60 100), (& $passo 62 104)) 1 $true 144; Vero $t 'consiglio mancante'; [void]$L::T($t)
             [void]$L::T('Memoria impegnata quasi al massimo: 58,1 GB su 61,3. Se finisce, il gioco può chiudersi: chiudi un programma pesante')
             foreach ($x in 'È acceso ISLC: svuota la memoria in cui Windows tiene pronti i file, che così vanno riletti dal disco. Se la RAM ti basta, prova a giocare senza.', 'In pausa fino alle 21:07', 'Messa in pausa fino alle 21:07', 'In gioco: X, 98 FPS', 'Controllo PC: un avviso', 'Controllo PC: 2 avvisi') { [void]$L::T($x) }
             Uguale $L::T('X: 30 minuti, 37,1 FPS veri, 73,5 con quelli generati. Cosa frenava: forse il processore. Controller scollegato alle 21:07. Tra 60 secondi riapro i programmi chiusi') "X: 30 minutes, 37.1 real FPS, 73.5 including generated ones. What held it back: maybe the processor. Controller disconnected at 21:07. I'll reopen the closed programs in 60 seconds"
@@ -599,6 +601,32 @@ try {
         Set-Content "$tmp\f.csv" (@('Application,SwapChainAddress,PresentMode,MsBetweenPresents') + @(1..20 | ForEach-Object { 'g.exe,0x1,Composed: Flip,10.0' }) + @(1..5 | ForEach-Object { 'g.exe,0x1,Hardware: Independent Flip,10.0' }) + @(1..8 | ForEach-Object { 'g.exe,0x2,Hardware: Legacy Flip,10.0' }))
         Uguale @(Leggi-Fotogrammi "$tmp\f.csv").Count 25; Uguale $script:Presentazione 'Composed: Flip'
     }
+    Prova 'andatura: FPS secondo per secondo, su dati noti' {
+        # 54 secondi a 100 FPS e 6 a 50: i secondi lenti sono proprio uno su dieci
+        $a = Andatura ([double[]](@(1..5400 | ForEach-Object { 10 }) + @(1..300 | ForEach-Object { 20 }))); Uguale $a.Bassi 100; Uguale $a.Alti 100
+        $a = Andatura ([double[]](@(1..4000 | ForEach-Object { 10 }) + @(1..1000 | ForEach-Object { 20 }))); Uguale $a.Bassi 50 'un terzo del tempo a 50:'; Uguale $a.Alti 100
+        # Uno scatto di mezzo secondo abbassa un secondo solo, non tutta la partita
+        $a = Andatura ([double[]](@(1..3000 | ForEach-Object { 10 }) + 500 + @(1..3000 | ForEach-Object { 10 }))); Uguale $a.Bassi 100; Uguale $a.Alti 100
+        Vero ($null -eq (Andatura ([double[]]@(1..2000 | ForEach-Object { 10 })))) 'venti secondi sono pochi'; Vero ($null -eq (Andatura @())) 'vuoto'
+        Vero (@(Righe-Partita ([pscustomobject]@{ FpsMedi = 90; Fps1Low = 60; FpsBassi = '62'; FpsAlti = '118' })) -contains 'Andatura: per 8 secondi su 10 tra 62 e 118 FPS') 'manca nel rapporto'; Uguale @(@(Righe-Partita ([pscustomobject]@{ FpsMedi = 90; Fps1Low = 60 })) -like 'Andatura*').Count 0 'partite vecchie:'
+        $t = Measure-Command { [void](Andatura ([double[]]@(1..500000 | ForEach-Object { 10 }))) }; Vero ($t.TotalSeconds -lt 5) "mezzo milione di fotogrammi in $($t.TotalSeconds) secondi"
+    }
+    Prova 'limite consigliato: solo con G-Sync, due partite irregolari e nessun motivo per tacere' {
+        $due = @((& $passo 60 100), (& $passo 62 104)); $t = Consiglio-Limite $due 1 $true 144; Vero ($t -like 'Gli FPS oscillano molto nelle ultime 2 partite: di solito vanno da 61 a 102.*limite a 61 FPS*') $t
+        Uguale (Consiglio-Limite $due 1 $false 144) '' 'senza G-Sync:'; Uguale (Consiglio-Limite $due 0 $true 144) '' 'una partita sola:'
+        Uguale (Consiglio-Limite @((& $passo 60 100), (& $passo 90 104)) 1 $true 144) '' 'ultima regolare:'; Uguale (Consiglio-Limite @((& $passo 95 104), (& $passo 60 100)) 1 $true 144) '' 'solo l''ultima irregolare:'
+        Uguale (Consiglio-Limite @((& $passo 30 60), (& $passo 32 62)) 1 $true 144) '' 'troppo pochi FPS:'; Uguale (Consiglio-Limite @((& $passo 140 200), (& $passo 139 220)) 1 $true 144) '' 'già al massimo dello schermo:'
+        Uguale (Consiglio-Limite @((& $passo 60 100), (& $passo 62 104 '' 'limite 60 RivaTuner')) 1 $true 144) '' 'limite già attivo:'; Uguale (Consiglio-Limite @((& $passo 60 100), (& $passo 62 104 '' 'processore' 30 40)) 1 $true 144) '' 'fotogrammi generati:'
+        Uguale (Consiglio-Limite @((& $passo 60 100), (& $passo 62 104 '' 'processore' 3)) 1 $true 144) '' 'partita troppo corta:'; Uguale (Consiglio-Limite @((& $passo 60 100), (& $passo '' '')) 1 $true 144) '' 'partita vecchia:'
+        # Una nota dice che qualcosa è cambiato: le partite di prima non contano più. E un altro gioco in mezzo non disturba
+        Uguale (Consiglio-Limite @((& $passo 60 100), (& $passo 62 104), (& $passo 70 110 'DLSS')) 2 $true 144) '' 'dopo una nota:'
+        $altro = & $passo 200 210; $altro.Gioco = 'B'; Vero (Consiglio-Limite @((& $passo 60 100 'DLSS'), $altro, (& $passo 62 104)) 2 $true 144) 'con la nota e un altro gioco in mezzo'
+        # G-Sync solo a schermo intero e gioco che passa dal compositore: lì G-Sync non lavora, e un limite darebbe strappi
+        $comp = { param($come) $a = & $passo 60 100; $b = & $passo 62 104; foreach ($x in $a, $b) { $x | Add-Member Presentazione $come }; @($a, $b) }
+        Uguale (Consiglio-Limite (& $comp 'Composed: Flip') 1 1 144) '' 'dal compositore:'; Vero (Consiglio-Limite (& $comp 'Composed: Flip') 1 2 144) 'G-Sync anche in finestra'; Vero (Consiglio-Limite (& $comp 'Hardware: Independent Flip') 1 1 144) 'immagini dirette'; Uguale (Consiglio-Limite (& $comp 'Hardware: Independent Flip') 1 0 144) '' 'G-Sync spento:'
+        # Una partita con il limite chiude il conto: quelle di prima erano un'altra situazione
+        Uguale (Consiglio-Limite @((& $passo 60 100), (& $passo 60 61 '' 'limite 60'), (& $passo 62 104)) 2 $true 144) '' 'prima c''era un limite:'
+    }
     Prova 'troppo pochi fotogrammi: nessun numero inventato' { Uguale (Conti-Fotogrammi @(10, 10, 10)) ''; Uguale (Conti-Fotogrammi @()) '' }
     $riga = { param($g, $m, $l) [pscustomobject]@{ Inizio = '2026-01-01 21:00'; Gioco = $g; Modo = $m; Minuti = '30'; FpsMedi = '100'; Fps1Low = "$l"; ScattiAlMinuto = '1' } }
     Prova 'il confronto non promette più di quello che i dati dicono' {
@@ -609,7 +637,7 @@ try {
     Prova 'il file delle partite della versione 4 viene completato, non perso' {
         & $riga 'vecchio' 'attiva' 80 | Export-Csv $FilePartite -Delimiter ';' -NoTypeInformation -Encoding UTF8
         $g = Nuova-Partita ([pscustomobject]@{ Id = -5; Nome = 'nuovo'; Percorso = 'D:\steamapps\common\Nuovo Gioco\n.exe' }); $Cfg.notificaFine = $false; Finisci-Partita $g
-        $p = @(Import-Csv $FilePartite -Delimiter ';'); Uguale $p.Count 2; Uguale $p[0].Titolo 'vecchio'; Uguale $p[0].Fps1Low 80; Uguale $p[1].Titolo 'Nuovo Gioco'; Vero ($p[0].PSObject.Properties['Presentazione'] -and $p[0].PSObject.Properties['Freno'] -and $p[1].PSObject.Properties['Nota']) 'manca la colonna nuova'; Remove-Item $FilePartite
+        $p = @(Import-Csv $FilePartite -Delimiter ';'); Uguale $p.Count 2; Uguale $p[0].Titolo 'vecchio'; Uguale $p[0].Fps1Low 80; Uguale $p[1].Titolo 'Nuovo Gioco'; Vero ($p[0].PSObject.Properties['Presentazione'] -and $p[0].PSObject.Properties['Freno'] -and $p[0].PSObject.Properties['FpsBassi'] -and $p[1].PSObject.Properties['Nota']) 'manca la colonna nuova'; Remove-Item $FilePartite
     }
     $camp = { param($v, $c, $veri = 0) [pscustomobject]@{ Ms = 60000; Video = $v; Processore = $c; Veri = $veri } }
     $conta = { param($fps, $disp = 10) [pscustomobject]@{ Fps = $fps; Dispersione = $disp } }

@@ -62,7 +62,11 @@
 
 ## 🆕 Novità
 
-**Nella 6.4:**
+**Nella 6.5:**
+
+- **Andatura:** il rapporto dice tra quali valori sono stati gli FPS per 8 secondi su 10. Se con G-Sync un gioco cambia molto ritmo per due partite di fila, propone un limite di FPS che ha retto quasi sempre. È un consiglio: PlayHush non lo scrive da nessuna parte.
+
+**Dalla 6.4:**
 
 - **Memoria impegnata:** RAM e file di paging possono finire insieme anche con della RAM libera, e allora i programmi si chiudono da soli. Controllo PC dice se Windows l'ha segnalato negli ultimi 7 giorni e chi ne teneva di più. In partita avvisa quando sta per succedere.
 - **Limiti di FPS del singolo gioco:** se il limite sta nel profilo NVIDIA o RivaTuner di quel gioco, il rapporto lo riconosce e dice dove toglierlo. Li legge soltanto.
@@ -159,6 +163,7 @@ Tutte le versioni sono in [NOVITA.md](NOVITA.md).
 **Rimette tutto a posto e misura**
 - **A prova di spegnimento:** segna su disco cosa cambia prima di farlo. Se salta la corrente, sistema al riavvio.
 - **FPS misurati:** medi, 1% più lento e scatti, fotogramma per fotogramma. Le misure fatte mentre si chiudono dei programmi si scartano.
+- **Andatura:** tra quali valori sono stati gli FPS per 8 secondi su 10, e un limite consigliato se cambiano troppo ritmo.
 - **Cosa frenava:** a fine partita dice se era la scheda video, il processore, la memoria video o un limite di FPS, con un solo consiglio.
 - **Prima e dopo:** scrivi cosa hai cambiato, rigiochi, e confronta. Se la differenza è troppo piccola, lo dice.
 - **Fotogrammi generati:** con PresentMon 2.4 o più recente separa gli FPS veri da quelli della Frame Generation, nei giochi che usano NVIDIA Reflex.

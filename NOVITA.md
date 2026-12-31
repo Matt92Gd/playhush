@@ -1,5 +1,14 @@
 # Novità
 
+## 6.5.0
+
+**Quanto cambiano di ritmo gli FPS, e un limite consigliato.** *(English below)*
+- **Andatura:** il rapporto dice tra quali valori sono stati gli FPS per 8 secondi su 10, contati secondo per secondo. Gli FPS medi e l'1% più lento non lo dicono: misurano i singoli fotogrammi lenti, non i cambi di ritmo. Si calcola a partita finita, senza letture in più.
+- **Limite consigliato:** se con G-Sync un gioco cambia molto ritmo per almeno due partite di fila, PlayHush propone un limite di FPS che il gioco ha retto 9 secondi su 10. È un consiglio da provare e confrontare con una nota: PlayHush non lo scrive da nessuna parte. Non lo propone con i fotogrammi generati, con un limite già attivo, sotto i 40 FPS o quando G-Sync probabilmente non lavorava (gioco che passa dal compositore di Windows).
+- **Soglie da confermare:** quando un'andatura è «irregolare» è deciso per ora con una regola prudente, da correggere con le partite misurate.
+
+**In English.** The report now shows the range the FPS stayed in for 8 seconds out of 10, counted second by second: something average FPS and 1% low don't tell you. If a game's pace keeps changing a lot with G-Sync for at least two sessions in a row, PlayHush suggests an FPS limit the game held 9 seconds out of 10. It's only a suggestion to try and compare with a note: PlayHush never writes it anywhere, and it stays quiet with generated frames, an active limit or below 40 FPS.
+
 ## 6.4.0
 
 **Quattro cause nascoste in più, tutte in sola lettura.** *(English below)*

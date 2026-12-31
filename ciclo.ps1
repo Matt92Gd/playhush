@@ -27,10 +27,13 @@ function Pubblica-Config {
 }
 function Pubblica-Partite {
     $r = @(if (Test-Path -LiteralPath $FilePartite) { Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8 })
+    # Il consiglio sul limite vale per l'ultima partita di ogni gioco. Si prepara solo se c'è qualcosa da guardare e mai mentre si gioca: lì non si legge il driver
+    $ultima = @{}; for ($i = 0; $i -lt $r.Count; $i++) { $ultima[$r[$i].Gioco] = $i }
+    $misurate = @($r | Where-Object { $_.FpsBassi }).Count; $gsync = if ($misurate -and -not $script:gioco) { Modo-Gsync (Leggi-Nvidia) } else { 0 }; $hz = if ($gsync) { Hz-Schermo } else { 0 }
     # Le spiegazioni si preparano qui una volta sola, a partita finita
     for ($i = [math]::Max(0, $r.Count - 200); $i -lt $r.Count; $i++) {
-        $f = Spiega-Freno $r[$i]; $dopo = Prima-Dopo $r $i
-        $r[$i] | Add-Member -NotePropertyMembers @{ FrenoNome = $f.Nome; FrenoTesto = $f.Testo; Dettaglio = @(Righe-Partita $r[$i]) -join "`n"; PrimaDopo = "$dopo" } -Force
+        $f = Spiega-Freno $r[$i]; $dopo = Prima-Dopo $r $i; $limite = if ($gsync -and $ultima[$r[$i].Gioco] -eq $i) { Consiglio-Limite $r $i $gsync $hz }
+        $r[$i] | Add-Member -NotePropertyMembers @{ FrenoNome = $f.Nome; FrenoTesto = $f.Testo; Dettaglio = @(Righe-Partita $r[$i]; if ($limite) { $limite }) -join "`n"; PrimaDopo = "$dopo" } -Force
     }
     $Ponte.Partite = @{ confronto = @(Confronta-Partite $r); righe = @($r | Select-Object -Last 200) } | ConvertTo-Json -Depth 4 -Compress
 }
