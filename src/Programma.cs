@@ -69,9 +69,9 @@ namespace PlayHush
             catch (Exception) { return ""; }   // manca o è da correggere: ci pensa il motore a dirlo
         }
         // Chiede alla copia aperta di rimettere tutto a posto e chiudersi. Vero quando non ce n'è più nessuna
-        static bool FaiUscire(Mutex unico)
+        static bool FaiUscire(Mutex unico, string nome = NomeUnico)
         {
-            using (var esci = new EventWaitHandle(false, EventResetMode.AutoReset, NomeUnico + "Esci"))
+            using (var esci = new EventWaitHandle(false, EventResetMode.AutoReset, nome + "Esci"))
                 try { if (unico.WaitOne(0)) return true; esci.Set(); return unico.WaitOne(90000); } catch (AbandonedMutexException) { return true; }
         }
         static bool Chiedi(string testo, MessageBoxResult base_) { return MessageBox.Show(Lingua.T(testo), "PlayHush", MessageBoxButton.YesNo, MessageBoxImage.Question, base_) == MessageBoxResult.Yes; }
@@ -91,6 +91,36 @@ namespace PlayHush
                 Installazione.Togli(o.Dati, tutto);
             }
             if (!zitto) Dillo("PlayHush è stato tolto."); return 0;
+        }
+        // Il nome con cui una copia si fa riconoscere dalle altre. Nelle prove ogni cartella ha il suo: la copia vera non si tocca mai
+        static string Nome(Opzioni o)
+        {
+            if (Installazione.Base == "") return o.Prova != "" ? NomeUnico + "Prova" : NomeUnico;
+            uint h = 2166136261; foreach (char c in Installazione.Base.ToLowerInvariant()) h = unchecked((h ^ c) * 16777619);
+            return NomeUnico + "Base" + h.ToString("x8");
+        }
+        // Installazione senza domande, per winget e simili. Se PlayHush è aperto gli si chiede di rimettere tutto a posto e chiudersi,
+        // e poi riparte nascosto con la versione nuova. In partita non lo si disturba: la versione nuova parte al prossimo avvio.
+        static int InstallaZitto(Opzioni o)
+        {
+            string nome = Nome(o); bool mio = false, eraAperto = false;
+            using (var unico = new Mutex(false, nome))
+            {
+                try
+                {
+                    try { mio = unico.WaitOne(0); } catch (AbandonedMutexException) { mio = true; }
+                    eraAperto = !mio;
+                    if (eraAperto && !File.Exists(Path.Combine(o.Dati, "in-gioco.flag"))) mio = FaiUscire(unico, nome);
+                    Installazione.Installa(o.Dati);
+                }
+                catch (IOException) { return 32; }                   // file occupato: come l'errore di Windows per «in uso»
+                catch (UnauthorizedAccessException) { return 5; }
+                finally { if (mio) unico.ReleaseMutex(); }
+            }
+            // Nelle prove riparte solo col finto gioco: un motore vero non deve mai nascere da una prova
+            if (eraAperto && mio && (Installazione.Base == "" || o.Prova != ""))
+                System.Diagnostics.Process.Start(Installazione.Eseguibile, "--nascosto" + Installazione.ArgomentiDati(o.Dati) + (Installazione.Base == "" ? "" : " --base \"" + Installazione.Base + "\" --dati \"" + o.Dati + "\" --prova " + o.Prova));
+            return 0;
         }
         // Un file scaricato, aperto quando il programma è già installato: si aggiorna quello, o si apre quello. Vero = questa copia ha finito
         static bool PassaAllInstallato(Opzioni o)
@@ -138,10 +168,10 @@ namespace PlayHush
             o.Dati = dati ?? Installazione.Dati;
             Lingua.Carica(Risorsa("Inglese.txt")); Lingua.Scegli(o.Lingua != "" ? o.Lingua : LinguaScelta(o.Dati));
             if (togli) return Disinstalla(o, zitto, tutto);
-            if (installa) { Installazione.Installa(o.Dati); return 0; }
+            if (installa) return InstallaZitto(o);
             if (dopo > 0) try { using (var p = System.Diagnostics.Process.GetProcessById(dopo)) p.WaitForExit(90000); } catch (ArgumentException) { }   // la copia che ha appena installato questa
             if (dati == null && o.Prova == "" && !o.Demo && PassaAllInstallato(o)) return 0;
-            string nome = o.Prova != "" ? NomeUnico + "Prova" : NomeUnico;
+            string nome = Nome(o);
             Mutex unico = null; EventWaitHandle mostra = null;
             if (!o.Demo)
             {
@@ -162,8 +192,11 @@ namespace PlayHush
                 attesa.Start();
                 var esci = new EventWaitHandle(false, EventResetMode.AutoReset, nome + "Esci");
                 new Thread(delegate() { esci.WaitOne(); ponte.Invia("esci"); }) { IsBackground = true }.Start();
-                // Spegnimento di Windows: il motore ha qualche secondo per rimettere a posto; se non basta, finisce al prossimo avvio
-                app.SessionEnding += delegate { ponte.Invia("esci"); motore.Join(4000); };
+                // Spegnimento di Windows o uscita dall'account: si salva la partita e basta. Programmi chiusi, Docker e piano energetico restano
+                // scritti in in-gioco.flag e tornano a posto al prossimo avvio: riaprirli mentre Windows chiude tutto li farebbe solo morire subito.
+                app.SessionEnding += delegate { ponte.Invia("spegnimento"); motore.Join(4000); };
+                // Solo per le prove: lo stesso ordine, senza spegnere davvero il PC
+                if (!string.IsNullOrEmpty(o.Prova)) { var spegni = new EventWaitHandle(false, EventResetMode.AutoReset, nome + "Spegni"); new Thread(delegate() { spegni.WaitOne(); ponte.Invia("spegnimento"); }) { IsBackground = true }.Start(); }
             }
             app.DispatcherUnhandledException += (s, e) => { Annota(o, "finestra: " + e.Exception.Message); e.Handled = true; };
             finestra.Avvia();
@@ -176,7 +209,7 @@ namespace PlayHush
         public static void Annota(Opzioni o, string testo)
         {
             if (o.Demo) { Console.Error.WriteLine(testo); return; }
-            try { File.AppendAllText(Path.Combine(o.Dati, "game-watch.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + Lingua.T("errore " + testo) + "\r\n"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            Registro.Scrivi(Path.Combine(o.Dati, "game-watch.log"), Lingua.T("errore " + testo));
         }
 
         // Il ciclo del motore finisce solo quando si chiude il programma: gli errori si annotano appena arrivano, non dopo. Lo stesso errore una volta sola.

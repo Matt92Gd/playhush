@@ -308,6 +308,7 @@ namespace PlayHush
         void Panoramica(bool nuovo)
         {
             string f = Testo(stato, "fase"); bool gioca = f == "gioco", osserva = Testo(stato, "modoPartita") == "osserva";
+            if (inPartita != (gioca && !opz.Demo)) { inPartita = gioca && !opz.Demo; BottoneControlla(); }
             v["coloreStato"] = Pennello(gioca ? "Accento" : f == "errore" ? "Avviso" : "Tenue");
             DateTime inizio; string durata = "";
             if (gioca && DateTime.TryParse(Testo(stato, "inizio"), CultureInfo.InvariantCulture, DateTimeStyles.None, out inizio)) { var t = DateTime.Now - inizio; durata = t.TotalMinutes < 1 ? " da adesso" : " da " + (t.TotalHours >= 1 ? (int)t.TotalHours + " h " + t.Minutes + " min" : (int)t.TotalMinutes + " min"); }
@@ -380,7 +381,7 @@ namespace PlayHush
             var nota = Trova<TextBox>("NotaPartita"); bool inSospeso = partitaMostrata != null && nota.Text.Trim() != notaSalvata;
             string voluta = partitaScelta ?? (inSospeso ? partitaMostrata : null);
             var r = cronologia.FirstOrDefault(x => Testo(x, "Tag") == voluta) ?? cronologia[0]; string tag = Testo(r, "Tag");
-            v["partitaTitolo"] = Testo(r, "Titolo"); v["partitaQuando"] = Testo(r, "Quando") + " · " + Testo(r, "Minuti") + (Testo(r, "Minuti") == "1" ? " minuto · " : " minuti · ") + (Testo(r, "Modo") == "osserva" ? "senza interventi" : "con interventi");
+            titoloMostrato = Testo(r, "Titolo"); v["partitaTitolo"] = titoloMostrato; v["partitaQuando"] = Testo(r, "Quando") + " · " + Testo(r, "Minuti") + (Testo(r, "Minuti") == "1" ? " minuto · " : " minuti · ") + (Testo(r, "Modo") == "osserva" ? "senza interventi" : "con interventi");
             v["partitaFreno"] = Testo(r, "FrenoNome"); v["partitaConsiglio"] = Testo(r, "FrenoTesto"); v["vediFreno"] = Vedi(Testo(r, "FrenoNome") != "");
             v["partitaDettaglio"] = Testo(r, "Dettaglio"); v["partitaPrimaDopo"] = Testo(r, "PrimaDopo"); v["vediPrimaDopo"] = Vedi(Testo(r, "PrimaDopo") != "");
             if (tag != partitaMostrata || !inSospeso) { notaSalvata = Testo(r, "Nota").Trim(); nota.Text = notaSalvata; }
@@ -392,6 +393,7 @@ namespace PlayHush
             var nota = Trova<TextBox>("NotaPartita"); notaSalvata = nota.Text.Trim(); partitaScelta = partitaMostrata;
             ponte.Invia("nota", partitaMostrata.Substring("partita:".Length), notaSalvata);
         }
+        string titoloMostrato;   // per il link a PCGamingWiki: parte solo con un clic
         double[] onda;
         // FPS medi delle ultime partite allo stesso gioco. L'altezza copre almeno il 30% della media: due FPS di differenza non devono sembrare un crollo.
         void LeggiOnda(List<Dictionary<string, object>> tutte)
@@ -430,13 +432,22 @@ namespace PlayHush
                 v["fps"] = u == null ? "–" : Testo(u, "FpsMedi"); v["low1"] = u == null ? "–" : Testo(u, "Fps1Low"); v["notaFps"] = u == null ? "Compaiono qui dopo la prima partita." : "Ultima partita: " + Testo(u, "Titolo") + ", " + Testo(u, "Quando");
             }
         }
+        // In partita Controllo PC non parte: legge driver, nvidia-smi e registro eventi, e intanto il motore non ascolta la vedetta
+        bool inPartita, controllando;
+        void BottoneControlla()
+        {
+            bool visti = !string.IsNullOrEmpty(controlliVisti);
+            if (inPartita) { v["puoControllare"] = false; v["testoControlla"] = "A partita finita"; if (!visti) v["esitoControlli"] = "In partita il controllo non parte, per non disturbare il gioco"; }
+            else if (controllando) { v["puoControllare"] = false; v["testoControlla"] = "Controllo…"; v["esitoControlli"] = "Controllo in corso"; }
+            else { v["puoControllare"] = true; v["testoControlla"] = visti ? "Ricontrolla" : "Controlla"; if (!visti) v["esitoControlli"] = "Premi Controlla per iniziare"; }
+        }
         void LeggiControlli()
         {
             object o = js.DeserializeObject(controlliVisti); var r = new List<RigaEsito>();
             var elenco = o is object[] ? (object[])o : new[] { o };
             foreach (var x in elenco.OfType<Dictionary<string, object>>().Where(x => Testo(x, "Obiettivo") == "")) r.Add(new RigaEsito { Nome = Testo(x, "Nome"), Testo = Testo(x, "Testo"), Esito = Testo(x, "Esito"), Apri = Testo(x, "Apri") });
             r = r.OrderBy(x => x.Esito == "attenzione" ? 0 : x.Esito == "info" ? 1 : 2).ToList(); int n = r.Count(x => x.Esito == "attenzione"); avvisiPc = n;
-            Trova<ItemsControl>("ElencoControlli").ItemsSource = r; v["puoControllare"] = true; v["testoControlla"] = "Ricontrolla"; v["esitoControlli"] = n == 0 ? "Tutto a posto" : n == 1 ? "Una cosa da sistemare" : n + " cose da sistemare";
+            Trova<ItemsControl>("ElencoControlli").ItemsSource = r; v["esitoControlli"] = n == 0 ? "Tutto a posto" : n == 1 ? "Una cosa da sistemare" : n + " cose da sistemare"; controllando = false; BottoneControlla();
             string scelto = Testo(config, "cfg.obiettivo"); var nv = elenco.OfType<Dictionary<string, object>>().Where(x => Testo(x, "Obiettivo") != "" && Testo(x, "Obiettivo") == scelto).Select(x => new RigaEsito { Nome = Testo(x, "Nome"), Testo = Testo(x, "Testo"), Esito = Testo(x, "Esito") }).ToList();
             Trova<ItemsControl>("ElencoNvidia").ItemsSource = nv; v["vediNvidia"] = Vedi(nv.Count > 0);
             MostraNvidia(elenco.OfType<Dictionary<string, object>>().ToList(), scelto);
@@ -591,7 +602,7 @@ namespace PlayHush
         void ChiediPermesso()
         {
             v["vediPermesso"] = Visibility.Collapsed; v.Mostra();
-            ThreadPool.QueueUserWorkItem(delegate { Permessi.Chiedi(); int s = Permessi.StatoFps(); w.Dispatcher.BeginInvoke(new Action(() => { MostraPermesso(s); v.Mostra(); if (!string.IsNullOrEmpty(controlliVisti)) ponte.Invia("controlli"); })); });
+            ThreadPool.QueueUserWorkItem(delegate { Permessi.Chiedi(); int s = Permessi.StatoFps(); w.Dispatcher.BeginInvoke(new Action(() => { MostraPermesso(s); v.Mostra(); if (!string.IsNullOrEmpty(controlliVisti) && !inPartita) ponte.Invia("controlli"); })); });
         }
 
         // ---------- Guida iniziale e installazione ----------
@@ -633,7 +644,7 @@ namespace PlayHush
                 case "ordine:nota": SalvaNota(); break;
                 case "ordine:nonGioco": ponte.Invia("nonGioco"); break;
                 case "ordine:rileggi": ponte.Invia("rileggi"); break;
-                case "ordine:controlli": v["puoControllare"] = false; v["testoControlla"] = "Controllo…"; v["esitoControlli"] = "Controllo in corso"; v.Mostra(); controlliVisti = null; ponte.Controlli = ""; ponte.Invia("controlli"); break;
+                case "ordine:controlli": if (inPartita) break; controllando = true; controlliVisti = null; ponte.Controlli = ""; BottoneControlla(); v.Mostra(); ponte.Invia("controlli"); break;
                 case "ordine:permessoFps": ChiediPermesso(); break;
                 case "guida:installa": InstallaOra(); break;
                 case "guida:avanti": MostraGuida(passo + 1); break;
@@ -646,6 +657,7 @@ namespace PlayHush
                 case "nvidia:conferma": ConfermaNvidia(); break;
                 case "ordine:apriConfig": ApriTesto("config.json", "{\r\n}\r\n"); break;
                 case "ordine:apriRegistro": ApriTesto("game-watch.log", null); break;
+                case "ordine:wiki": if (!string.IsNullOrEmpty(titoloMostrato)) Apri("https://www.pcgamingwiki.com/w/index.php?search=" + Uri.EscapeDataString(titoloMostrato)); break;
                 case "ordine:apriPartite": if (File.Exists(Path.Combine(opz.Dati, "partite.csv"))) Apri(Path.Combine(opz.Dati, "partite.csv")); else ApriTesto("partite.csv", null); break;
             }
         }
@@ -670,13 +682,9 @@ namespace PlayHush
             if (tag != null && tag.StartsWith("cfg:")) { var x = c.SelectedItem as ComboBoxItem; if (x != null) ponte.Invia("voce", tag.Substring(4), x.Tag); return; }
             var r = c.DataContext as RigaProgramma; if (tag != "programma" || r == null || c.SelectedIndex < 0 || c.SelectedIndex == r.Scelta) return;
             int scelta = c.SelectedIndex;
-            // Si aggiornano i due elenchi della configurazione: da lasciare stare, da chiudere
-            foreach (var k in new[] { new { voce = "bilanciamento.proteggi", n = 1 }, new { voce = "chiudiProgrammi", n = 2 } })
-            {
-                var l = Elenco(config, "cfg." + k.voce); bool c0 = l.Contains(r.Chiave, StringComparer.OrdinalIgnoreCase), deve = scelta == k.n; if (c0 == deve) continue;
-                if (deve) l.Add(r.Chiave); else l.RemoveAll(x => x.Equals(r.Chiave, StringComparison.OrdinalIgnoreCase));
-                ponte.Invia("voce", k.voce, l.ToArray());
-            }
+            // I due elenchi (da lasciare stare, da chiudere) li cambia il motore, partendo dalla configurazione vera: la copia che ha la finestra
+            // può essere vecchia di un paio di secondi, e due scelte veloci si cancellerebbero a vicenda
+            ponte.Invia("programma", r.Chiave, scelta);
             riempio = true; r.Scelta = scelta; riempio = false;
         }
         public void VaiA(string nome)
@@ -684,7 +692,7 @@ namespace PlayHush
             pagina = nome; foreach (var p in Pagine) Trova<FrameworkElement>(p).Visibility = Vedi(p == nome);
             foreach (var r in Trova<StackPanel>("Menu").Children.OfType<RadioButton>()) r.IsChecked = (string)r.Tag == nome;
             if (nome == "Programmi") { programmi.Clear(); ultimiProgrammi = DateTime.MinValue; }
-            if (nome == "ControlloPC" && string.IsNullOrEmpty(controlliVisti) && !opz.Demo) { v["puoControllare"] = false; v["testoControlla"] = "Controllo…"; v["esitoControlli"] = "Controllo in corso"; ponte.Invia("controlli"); }
+            if (nome == "ControlloPC" && !opz.Demo) { if (string.IsNullOrEmpty(controlliVisti) && !inPartita) { controllando = true; ponte.Invia("controlli"); } BottoneControlla(); }
             Aggiorna();
         }
 
@@ -710,7 +718,12 @@ namespace PlayHush
                 }
             }
         }
+        // Un errore a metà non deve lasciare il programma aperto e invisibile: esce comunque, e l'errore va a chi l'ha avviato
         void Fotografa()
+        {
+            try { FaiFoto(); } catch (Exception e) { Console.Error.WriteLine("foto: " + e.Message); } finally { uscita = true; Application.Current.Shutdown(); }
+        }
+        void FaiFoto()
         {
             Directory.CreateDirectory(opz.Foto);
             w.WindowStartupLocation = WindowStartupLocation.Manual; w.Left = -20000; w.Top = 0; w.ShowActivated = false; w.ShowInTaskbar = false; w.Show();
@@ -724,9 +737,8 @@ namespace PlayHush
             }
             for (int i = 1; i <= 3; i++) { MostraGuida(i); w.UpdateLayout(); w.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle); Scatta("guida" + i); }
             FotoMenu();
-            // Per le prove: i testi che in inglese sono rimasti com'erano
-            if (Lingua.Inglese) File.WriteAllLines(Path.Combine(opz.Foto, "mancanti.txt"), Lingua.Mancanti.Keys);
-            uscita = true; Application.Current.Shutdown();
+            // Per le prove: i testi che in inglese sono rimasti com'erano. Un file per tema: i due temi si fotografano insieme, nella stessa cartella
+            if (Lingua.Inglese) File.WriteAllLines(Path.Combine(opz.Foto, "mancanti" + (opz.Chiaro ? "-chiaro" : "") + ".txt"), Lingua.Mancanti.Keys);
         }
     }
 }

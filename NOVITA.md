@@ -1,5 +1,29 @@
 # Novità
 
+## 6.7.0
+
+**Più sicuro quando qualcosa va storto.** *(English below)* Nessuna funzione nuova: solo correzioni di affidabilità.
+- **Il ricordo di cosa è stato cambiato non si perde più.** `in-gioco.flag` si scrive in un file a parte e prende il posto di quello vero solo quando è arrivato sul disco: uno spegnimento a metà lascia intero quello di prima. Se il file risulta rovinato PlayHush ne mette da parte una copia (`in-gioco.flag.illeggibile`) e riparte dall'ultimo ricordo buono, invece di ricominciare da zero. Se il ricordo non si può scrivere, l'intervento che ne dipende non parte.
+- **ComfyUI non viene più chiuso a forza.** Con `"azione": "chiudi"` PlayHush prima libera la memoria video, poi gli chiede di uscire come con la X. Se non ha una finestra (per esempio la versione che gira in un terminale) o non si chiude, resta aperto e il registro lo dice.
+- **Liberare la RAM non tocca mai il gioco.** Anche se il nome del gioco è tra i programmi da alleggerire (un gioco che gira dentro `javaw`, per esempio), restano fuori lui, chi l'ha avviato, i suoi programmi figli, tutto ciò che sta nella sua cartella e i programmi protetti.
+- **Spegnere Windows mentre giochi:** PlayHush salva la partita e basta. Programmi chiusi, Docker e piano energetico tornano a posto al prossimo avvio, invece di essere riaperti mentre Windows sta chiudendo tutto.
+- **Pagina Programmi:** due scelte fatte in fretta non si cancellano più a vicenda.
+- **Controllo PC non parte durante una partita:** il pulsante è spento finché giochi, per non disturbare il gioco.
+- **Processori da 54 a 63 thread:** il limite di core per chi disturba ora funziona anche lì (prima il conto sbagliava e nessuno veniva limitato).
+- **Registro:** motore e finestra scrivono nello stesso modo, una riga alla volta, senza più righe perse o mescolate. In inglese mancava la traduzione di «Schermo».
+
+**In English.** No new features, only reliability fixes. The record of what PlayHush changed (`in-gioco.flag`) is now written atomically and a damaged file is set aside instead of being overwritten; if the record can't be written, PlayHush doesn't step in. ComfyUI is never force-closed any more: with `"azione": "chiudi"` its video memory is freed first, then it's asked to close like with the X, and it stays open if it has no window or doesn't close. Freeing RAM never touches the game, its launcher, its child programs or anything in its folder, even if the game's name is in the list. If Windows shuts down while you play, PlayHush only saves the session and puts everything back at the next start. Two quick choices in the Programs page no longer cancel each other. PC check doesn't start during a session. The core limit now works on processors with 54 to 63 threads. The log is written the same way by the engine and the window, and “Schermo” is now translated.
+
+## 6.6.0
+
+**I core giusti per chi disturba, letti da Windows.** *(English below)*
+- **Sperimentale: quali core.** Chi disturba il gioco viene spostato su pochi core. Finora erano sempre gli ultimi del processore. Ora PlayHush chiede a Windows quali sono i core a basso consumo (Intel con core di due tipi) o quelli senza la cache in più (AMD X3D doppi), e usa quelli. Se Windows non dà una risposta chiara resta il metodo di prima. Sui processori con core tutti uguali non cambia niente.
+- **Non ancora provata su quei processori:** è verificata con processori finti e su un PC con core tutti uguali. Se hai un Intel ibrido o un X3D doppio e vedi qualcosa di strano, metti `"topologia": false` in `bilanciamento` e scrivici.
+- **PCGamingWiki:** nei dettagli di una partita c'è «Cerca il gioco su PCGamingWiki». Apre il browser su quel sito, a cui arriva solo il nome del gioco, e parte solo se lo premi.
+- **Aggiornato mentre è aperto:** con `--installa` (quello che usano gli installatori automatici) PlayHush si chiude con ordine, si aggiorna e riparte nascosto. Se stai giocando non viene disturbato: la versione nuova parte al prossimo avvio.
+
+**In English.** Experimental: PlayHush now asks Windows which cores are the efficiency cores (hybrid Intel) or the ones without the extra cache (dual-CCD AMD X3D) and moves whatever gets in the way of the game there, instead of always using the last cores. If Windows gives no clear answer, the old method stays. Nothing changes on processors whose cores are all alike. Not yet tested on those processors: set `"topologia": false` under `bilanciamento` to go back. A session's details now have a "Look the game up on PCGamingWiki" button: it opens the site in your browser, only the game's name reaches it, and nothing is sent unless you click. A silent `--installa` while PlayHush is open now closes it cleanly, updates and restarts it hidden; during a game it is left alone and the new version starts next time.
+
 ## 6.5.0
 
 **Quanto cambiano di ritmo gli FPS, e un limite consigliato.** *(English below)*

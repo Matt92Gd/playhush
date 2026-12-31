@@ -83,7 +83,7 @@ namespace PlayHush
         {
             Via(Menu); Via(Avvio); Pulisci(Eseguibile + ".nuovo"); Pulisci(Eseguibile + ".vecchio"); Registry.CurrentUser.DeleteSubKeyTree(Chiave, false);
             var via = new List<string> { Strumenti.PresentMon, Strumenti.Licenza };
-            if (ancheDati) via.AddRange(new[] { "config.json", "partite.csv", "memoria-giochi.json", "nvidia-prima.json", "game-watch.log", "game-watch.log.vecchio" });
+            if (ancheDati) via.AddRange(new[] { "config.json", "partite.csv", "memoria-giochi.json", "nvidia-prima.json", "game-watch.log", "game-watch.log.vecchio", "in-gioco.flag.illeggibile" });
             if (Directory.Exists(dati))
             {
                 foreach (var f in new DirectoryInfo(dati).GetFiles().Where(f => via.Contains(f.Name, StringComparer.OrdinalIgnoreCase))) f.Delete();

@@ -35,7 +35,7 @@ function Aspetta([scriptblock]$cond, $secondi, $cosa) { $f = (Get-Date).AddSecon
 $Dati = $tmp; $FileLog = "$tmp\log.txt"; $FilePartite = "$tmp\partite.csv"; $FileStato = "$tmp\in-gioco.flag"; $FileMemorie = "$tmp\memoria.json"; $FileNvidia = "$tmp\nvidia-prima.json"; $Prova = ''
 $Cfg = Config-Base; $script:Cartelle = Trova-CartelleGiochi
 if ($Parte -eq 'funzioni') {
-    Add-Type -Path "$qui\src\Nvidia.cs"; Add-Type -Path "$qui\src\Vedetta.cs"
+    Add-Type -Path "$qui\src\Nvidia.cs"; Add-Type -Path "$qui\src\Vedetta.cs"; Add-Type -Path "$qui\src\Processore.cs"
     # Finti lettori della memoria video: driver nuovo, driver vecchio senza la v2, v2 che risponde con un errore
     Add-Type -TypeDefinition ([IO.File]::ReadAllText("$qui\src\Scheda.cs") + @'
 namespace PlayHush { public static class FintaScheda {
@@ -52,6 +52,17 @@ namespace PlayHush { public static class FintaScheda {
 '@)
 }
 Add-Type -Path "$qui\src\Chiusura.cs"
+# Il registro vero, più due aiuti per le prove: lasciare un file dopo un attimo e scrivere da più fili insieme
+Add-Type -TypeDefinition ([IO.File]::ReadAllText("$qui\src\Registro.cs") + @'
+namespace PlayHush { public static class ProvaRegistro {
+    public static int Perse;
+    public static void Lascia(System.IDisposable d, int ms) { new System.Threading.Thread(delegate() { System.Threading.Thread.Sleep(ms); d.Dispose(); }).Start(); }
+    public static System.Threading.Thread[] Parti(string file, int fili, int righe) {
+        Perse = 0; var t = new System.Threading.Thread[fili];
+        for (int i = 0; i < fili; i++) { int n = i; t[i] = new System.Threading.Thread(delegate() { for (int j = 0; j < righe; j++) if (!Registro.Scrivi(file, "filo " + n + " riga " + j + " " + new string('x', 200))) System.Threading.Interlocked.Increment(ref Perse); }); t[i].Start(); }
+        return t;
+    } } }
+'@)
 
 # Finto server HTTP: risponde con testi fissi e annota le richieste
 function Finto-Server([hashtable]$risposte) {
@@ -84,8 +95,14 @@ try {
     if ($Parte -eq 'funzioni') {
     $impegno = { param($pct, $paging) [pscustomobject]@{ Libera = 8; ImpegnataGB = [math]::Round(61.3 * $pct / 100, 1); MassimoGB = 61.3; Impegno = $pct; PagingGB = $paging } }
     $passo = { param($b, $a, $nota = '', $fr = 'processore', $min = 30, $veri = '') [pscustomobject]@{ Gioco = 'A'; Minuti = "$min"; FpsMedi = '90'; FpsVeri = "$veri"; FpsBassi = "$b"; FpsAlti = "$a"; Freno = $fr; Nota = $nota } }
+    $ibridoL = @(0..7 | ForEach-Object { [pscustomobject]@{ Maschera = [long][math]::Pow(2, $_); Classe = [int]($_ -lt 4); L3 = 36 } }); $x3dL = @(0..7 | ForEach-Object { [pscustomobject]@{ Maschera = [long][math]::Pow(2, $_); Classe = 0; L3 = $(if ($_ -lt 4) { 96 } else { 32 }) } })
     $vramPiena = @([pscustomobject]@{ Titolo = 'X'; Freno = 'memoria video' })
     'Lingua'
+    Prova 'ogni riga degli interventi ha il nome in inglese' {
+        $nomi = @([regex]::Matches([IO.File]::ReadAllText("$qui\src\Finestra.cs"), 'metti\("\w+", "([^"]+)"') | ForEach-Object { $_.Groups[1].Value }); $inglese = @(Get-Content "$qui\src\Inglese.txt" -Encoding UTF8)
+        Vero ($nomi.Count -ge 9 -and $nomi -contains 'Schermo' -and $nomi -contains 'Disco del gioco') "righe trovate: $($nomi -join ', ')"
+        foreach ($n in $nomi) { Vero ($inglese -like "$n => *") "manca in Inglese.txt: $n" }
+    }
     Prova 'ogni testo del motore ha la sua versione inglese' {
         Add-Type -Path "$qui\src\Lingua.cs"; $L = [PlayHush.Lingua]; $L::Carica([IO.File]::ReadAllText("$qui\src\Inglese.txt")); $L::Scegli('en')
         try {
@@ -110,6 +127,7 @@ try {
             foreach ($x in 'video', 'blu', 'hardware', 'corretto', 'spento', 'memoria') { $s = Voci-Stabilita @([pscustomobject]@{ Tipo = $x; Ora = Get-Date }); [void]$L::T($s.Nome); [void]$L::T($s.Testo) }; foreach ($s in @(Voci-Stabilita @())) { [void]$L::T($s.Nome); [void]$L::T($s.Testo) }
             foreach ($s in (Voci-Stabilita @([pscustomobject]@{ Tipo = 'memoria'; Ora = Get-Date; Chi = 'X' })), (Voce-Impegno (& $impegno 95 24) $true), (Voce-Impegno (& $impegno 95 0) $true), (Voce-Impegno (& $impegno 40 0) $false), (Voce-Hags 0 'GeForce RTX 4070' 12 @()), (Voce-Hags 1 'GeForce RTX 4060' 8 $vramPiena), (Voce-Hags 1 'GeForce RTX 3060 Ti' 8 $vramPiena)) { Vero $s.Testo 'voce mancante'; [void]$L::T($s.Nome); [void]$L::T($s.Testo) }
             $t = Consiglio-Limite @((& $passo 60 100), (& $passo 62 104)) 1 $true 144; Vero $t 'consiglio mancante'; [void]$L::T($t)
+            foreach ($t in (Core-Lenti $ibridoL).Frase, (Core-Lenti $x3dL).Frase) { Vero $t 'frase mancante'; [void]$L::T($t) }
             [void]$L::T('Memoria impegnata quasi al massimo: 58,1 GB su 61,3. Se finisce, il gioco può chiudersi: chiudi un programma pesante')
             foreach ($x in 'È acceso ISLC: svuota la memoria in cui Windows tiene pronti i file, che così vanno riletti dal disco. Se la RAM ti basta, prova a giocare senza.', 'In pausa fino alle 21:07', 'Messa in pausa fino alle 21:07', 'In gioco: X, 98 FPS', 'Controllo PC: un avviso', 'Controllo PC: 2 avvisi') { [void]$L::T($x) }
             Uguale $L::T('X: 30 minuti, 37,1 FPS veri, 73,5 con quelli generati. Cosa frenava: forse il processore. Controller scollegato alle 21:07. Tra 60 secondi riapro i programmi chiusi') "X: 30 minutes, 37.1 real FPS, 73.5 including generated ones. What held it back: maybe the processor. Controller disconnected at 21:07. I'll reopen the closed programs in 60 seconds"
@@ -209,6 +227,28 @@ try {
         $s = Finto-Server @{ '/queue' = '{"queue_running":[],"queue_pending":[]}' }; $Cfg.comfyui.porta = $s.Porta; $Cfg.comfyui.azione = 'chiudi'; $Cfg.comfyui.percorso = 'C:\ComfyUI\*'; $script:ComfyLiberato = $false
         Svuota-ComfyUI; $s.Ascolto.Stop(); Vero (Get-Content $FileLog -Encoding UTF8 | Where-Object { $_ -like '*NON chiuso*' }) 'manca la riga nel registro'
     }
+    Prova 'ComfyUI «chiudi»: libera la memoria, chiede di uscire con le buone e non forza mai' {
+        & {
+            $s = Finto-Server @{ '/queue' = '{"queue_running":[],"queue_pending":[]}' }; $Cfg.comfyui.porta = $s.Porta; $Cfg.comfyui.azione = 'chiudi'; $Cfg.comfyui.percorso = (Get-Process -Id $PID).Path
+            $script:chiesto = 0; $script:Fatto = @{}; $liberato = { @($s.Visto | Where-Object { $_ -like '/free*unload_models*' }).Count }
+            try {
+                # Senza una finestra non c'è niente da chiudere con le buone: resta aperto, con la memoria video liberata
+                function Ha-Finestra { $false }; function Chiedi-Di-Uscire { $script:chiesto++; $false }
+                $script:ComfyLiberato = $false; Svuota-ComfyUI; Svuota-ComfyUI; Uguale $script:chiesto 0 'senza finestra non si chiede:'; Uguale (& $liberato) 1 'memoria liberata una volta sola:'
+                Uguale $script:Fatto.video.Testo 'Memoria video liberata da ComfyUI'; Vero ((Get-Content $FileLog -Encoding UTF8) -like '*Non ha una finestra da chiudere con le buone: resta aperto') 'registro, senza finestra'
+                # Con una finestra gli si chiede di uscire, una volta sola; se non esce resta aperto
+                function Ha-Finestra { $true }; $script:ComfyLiberato = $false; Svuota-ComfyUI; Svuota-ComfyUI; Uguale $script:chiesto 1 'chiesto una volta sola:'; Uguale (& $liberato) 2 'prima la memoria:'
+                Vero ((Get-Content $FileLog -Encoding UTF8) -like '*Non si è chiuso*resta aperto') 'registro, non chiuso'
+                # Se esce, lo dice
+                function Chiedi-Di-Uscire { $true }; $script:ComfyLiberato = $false; $script:Fatto = @{}; Svuota-ComfyUI; Uguale $script:Fatto.video.Testo 'ComfyUI chiuso'
+            } finally { $s.Ascolto.Stop(); $Cfg.comfyui.azione = 'libera'; $Cfg.comfyui.percorso = '' }
+        }
+    }
+    Prova 'il motore non chiude mai niente a forza' {
+        $forza = @(foreach ($f in 'motore.ps1', 'controllo.ps1', 'ciclo.ps1') { Select-String -Path "$qui\$f" -Pattern 'Stop-Process|taskkill|\.Kill\(|TerminateProcess' | ForEach-Object { $_.Line.Trim() } })
+        # Le sole due eccezioni sono programmi avviati da PlayHush stesso: un comando esterno che non risponde più e PresentMon
+        Uguale $forza.Count 2 ($forza -join ' | '); Vero ($forza[0] -like 'if (-not $p.WaitForExit($secondi ? 1000)) { try { $p.Kill() }*') $forza[0]; Vero ($forza[1] -like 'if (-not $g.Pm.WaitForExit(*)) { try { $g.Pm.Kill() }*') $forza[1]
+    }
 
     'Processore'
     $gx = [pscustomobject]@{ Id = 10 }; $cb = @{ cpuTotaleMinima = 50; coreMinimi = 0.5; proteggi = @('mio*') }
@@ -217,9 +257,23 @@ try {
     Prova 'frena solo chi disturba: non il gioco, la sua famiglia e i protetti' { Uguale (@(Scegli-Disturbatori $a $b 10 16 $gx $cb).Nome -join ',') 'zip' }
     $vf = { param([array]$righe) $h = @{}; foreach ($r in $righe) { $p = New-Object PlayHush.Processo; $p.Id = $r[0]; $p.Padre = $r[1]; $p.Nome = $r[2]; $p.Secondi = $r[3]; $p.Nascita = $r[0]; $h[[int]$r[0]] = $p.PSObject.BaseObject }; $h }
     Prova 'il registro occupato per un attimo non perde la riga' {
-        Scrivi 'prima'; $chiuso = [IO.File]::Open($FileLog, 'Open', 'Read', 'None'); $p = [powershell]::Create()
-        try { [void]$p.AddScript({ param($f) Start-Sleep -Milliseconds 100; $f.Dispose() }).AddArgument($chiuso); $a = $p.BeginInvoke(); Scrivi 'riga con registro occupato'; $p.EndInvoke($a) } finally { $chiuso.Dispose(); $p.Dispose() }
+        Scrivi 'prima'; $chiuso = [IO.File]::Open($FileLog, 'Open', 'Read', 'None'); [PlayHush.ProvaRegistro]::Lascia($chiuso, 100)
+        try { Uguale ([PlayHush.Registro]::Scrivi($FileLog, 'riga con registro occupato')) $true } finally { $chiuso.Dispose() }
         Uguale @((Get-Content $FileLog -Encoding UTF8) -like '*riga con registro occupato').Count 1
+    }
+    Prova 'registro bloccato a lungo: la riga si perde, ma niente si ferma' {
+        $chiuso = [IO.File]::Open($FileLog, 'Open', 'Read', 'None')
+        try { Scrivi 'riga che non entra'; Uguale ([PlayHush.Registro]::Scrivi($FileLog, 'riga che non entra')) $false } finally { $chiuso.Dispose() }
+        Scrivi 'riga dopo il blocco'; $r = Get-Content $FileLog -Encoding UTF8; Uguale @($r -like '*riga che non entra').Count 0; Uguale @($r -like '*riga dopo il blocco').Count 1
+    }
+    Prova 'motore e finestra scrivono insieme nel registro: nessuna riga persa o mescolata' {
+        # Sei fili scrivono dal codice della finestra mentre il motore scrive le sue righe e un altro programma tiene il file aperto in lettura
+        $FileLog = "$tmp\insieme.log"; Scrivi 'inizio'; $lettore = [IO.File]::Open($FileLog, 'Open', 'Read', 'ReadWrite'); $fili = [PlayHush.ProvaRegistro]::Parti($FileLog, 6, 40)
+        try { foreach ($i in 1..40) { Scrivi "motore riga $i" } } finally { foreach ($t in $fili) { $t.Join() }; $lettore.Dispose() }
+        Uguale ([PlayHush.ProvaRegistro]::Perse) 0 'righe perse:'; $b = [IO.File]::ReadAllBytes($FileLog); Vero ($b[0] -ne 0xEF) 'il registro ha il BOM'; Uguale "$($b[-2]),$($b[-1])" '13,10' 'fine riga:'
+        $r = @([IO.File]::ReadAllLines($FileLog)); Uguale $r.Count 281
+        Uguale @($r | Where-Object { $_ -notmatch '^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d (inizio|filo \d riga \d+ x{200}|motore riga \d+)$' }).Count 0 'righe mescolate:'
+        Uguale @($r | Sort-Object -Unique).Count 281 'righe doppie:'
     }
     Prova 'la vedetta avvisa alla seconda lettura di fila, e non per il gioco e la sua famiglia' {
         # Gioco 10, figlio 11, launcher 1; «zip» pesa solo sommando i suoi due processi; a 6 secondi si calma
@@ -270,6 +324,30 @@ try {
     }
     Prova 'i core concessi sono gli ultimi, e al gioco ne restano almeno 4' {
         Uguale ('{0:X}' -f (Maschera-Core 8 16 2)) 'F000'; Uguale ('{0:X}' -f (Maschera-Core 6 12 2)) 'F00'; Uguale ('{0:X}' -f (Maschera-Core 8 8 2)) 'C0'
+        # Processori finti: 8 core veloci con due thread e 16 a basso consumo, in ordine normale e al contrario
+        $nucleo = { param($da, $thread, $classe, $l3) [pscustomobject]@{ Maschera = [long](([math]::Pow(2, $thread) - 1) * [math]::Pow(2, $da)); Classe = $classe; L3 = $l3 } }
+        $ibrido = @(0..7 | ForEach-Object { & $nucleo ($_ * 2) 2 1 36 }) + @(16..31 | ForEach-Object { & $nucleo $_ 1 0 36 })
+        Uguale ('{0:X}' -f (Maschera-Topologia $ibrido 32 2)) 'C0000000' 'ibrido:'; Uguale ('{0:X}' -f (Maschera-Topologia $ibrido 32 4)) 'F0000000' 'ibrido, 4 core:'
+        $rovescio = @(0..15 | ForEach-Object { & $nucleo $_ 1 0 36 }) + @(0..7 | ForEach-Object { & $nucleo (16 + $_ * 2) 2 1 36 })
+        Uguale ('{0:X}' -f (Maschera-Topologia $rovescio 32 2)) 'C000' 'core a basso consumo per primi:'; Uguale ('{0:X}' -f (Maschera-Core 24 32 2)) 'C0000000' 'il metodo di sempre lì avrebbe scelto i core veloci:'
+        Uguale ('{0:X}' -f (Maschera-Topologia ($rovescio | Sort-Object { Get-Random }) 32 2)) 'C000' 'l''ordine in cui arrivano non conta:'
+        # X3D doppio: 8 core con 96 MB di cache e 8 con 32, anche al contrario
+        $x3d = @(0..7 | ForEach-Object { & $nucleo ($_ * 2) 2 0 96 }) + @(8..15 | ForEach-Object { & $nucleo ($_ * 2) 2 0 32 })
+        Uguale ('{0:X}' -f (Maschera-Topologia $x3d 32 2)) 'F0000000' 'X3D doppio:'
+        $x3dRovescio = @(0..7 | ForEach-Object { & $nucleo ($_ * 2) 2 0 32 }) + @(8..15 | ForEach-Object { & $nucleo ($_ * 2) 2 0 96 })
+        Uguale ('{0:X}' -f (Maschera-Topologia $x3dRovescio 32 2)) 'F000' 'X3D doppio con la cache grande in fondo:'
+        # Lettura non chiara: decide il metodo di sempre
+        $uguali = @(0..7 | ForEach-Object { & $nucleo ($_ * 2) 2 0 96 }); Vero ($null -eq (Maschera-Topologia $uguali 16 2)) 'core tutti uguali'
+        Vero ($null -eq (Maschera-Topologia @() 16 2)) 'nessuna lettura'; Vero ($null -eq (Maschera-Topologia (@($ibrido) + (& $nucleo 32 1 2 36)) 33 2)) 'tre tipi di core'
+        Vero ($null -eq (Maschera-Topologia (@(0..7 | ForEach-Object { & $nucleo ($_ * 2) 2 0 0 }) + @(8..15 | ForEach-Object { & $nucleo ($_ * 2) 2 0 32 })) 32 2)) 'cache non letta'
+        Vero ($null -eq (Maschera-Topologia (@(0..7 | ForEach-Object { & $nucleo ($_ * 2) 2 1 36 }) + (& $nucleo 16 1 0 36)) 17 2)) 'meno core lenti di quelli da concedere'
+        # Nessun limite: processore piccolo, troppi thread, troppi core chiesti
+        Uguale (Maschera-Topologia (@(0..1 | ForEach-Object { & $nucleo ($_ * 2) 2 1 12 }) + @(4..6 | ForEach-Object { & $nucleo $_ 1 0 12 })) 7 2) 0 'cinque core:'
+        Uguale (Maschera-Topologia (@(0..15 | ForEach-Object { & $nucleo ($_ * 2) 2 1 36 }) + @(32..62 | ForEach-Object { & $nucleo $_ 1 0 36 })) 64 2) 0 '64 thread:'; Uguale (Maschera-Topologia $ibrido 32 21) 0 'al gioco resterebbero 3 core:'
+        # Il processore vero: se Windows risponde, i core coprono tutti i thread una volta sola
+        $veri = [PlayHush.Processore]::Nuclei()
+        if ($veri) { $somma = [long]0; foreach ($x in $veri) { Vero (-not ($somma -band $x.Maschera)) 'due core con lo stesso thread'; $somma = $somma -bor $x.Maschera }; if ([Environment]::ProcessorCount -le 63) { Uguale $somma ([long]([math]::Pow(2, [Environment]::ProcessorCount) - 1)) 'thread coperti:' } }
+        $script:Nuclei = $null; Vero ((Leggi-Nuclei) -is [array] -or $null -ne (Leggi-Nuclei)) 'lettura ripetibile'; $script:Nuclei = $null
         Uguale ('{0:X}' -f (Maschera-Core 24 32 2)) 'C0000000' 'core di due tipi'; Uguale (Maschera-Core 4 8 2) 0; Uguale (Maschera-Core 6 12 3) 0; Uguale (Maschera-Core 32 64 2) 0
     }
     Prova 'il limite di core si applica, passa ai figli e si toglie da tutti' {
@@ -277,7 +355,7 @@ try {
             $un = [long]1; function Maschera-Limite { $un }   # vale anche sui server di GitHub, che hanno pochi core
             $bat = "$tmp\padrec.vbs"; Copy-Item "$env:WINDIR\System32\wscript.exe" "$tmp\padrec$PID.exe"; Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\figlioc$PID.exe"
             Set-Content $bat "WScript.Sleep 2500: CreateObject(`"WScript.Shell`").Run `"$tmp\figlioc$PID.exe -n 60 127.0.0.1`", 0, False: WScript.Sleep 60000"
-            $p = Start-Process "$tmp\padrec$PID.exe" "`"$bat`"" -PassThru -WindowStyle Hidden; $tutti = [long]([math]::Pow(2, [Environment]::ProcessorCount) - 1)
+            $p = Start-Process "$tmp\padrec$PID.exe" "`"$bat`"" -PassThru -WindowStyle Hidden; $tutti = Maschera-Piena ([Environment]::ProcessorCount)
             $core = { param($id) [long](Get-Process -Id $id).ProcessorAffinity }
             try {
                 Salva-Stato @{}; $e = @([pscustomobject]@{ Id = $p.Id; Nome = "padrec$PID" }); Uguale @(Limita-Core $e 'capo').Count 1; Uguale (& $core $p.Id) 1; Uguale @(Limita-Core $e 'capo').Count 0 'una volta sola'
@@ -300,6 +378,85 @@ try {
     }
 
     Prova 'elenchi vuoti nella configurazione: nessun errore' { $Cfg.rallentaSempre = @(); Rallenta-Fissi; Alleggerisci-Ram; Ferma-Contenitori }
+
+    'Ricordo su disco'
+    Prova 'il ricordo si sostituisce per intero e tiene una riserva' {
+        Remove-Item "$FileStato*" -ErrorAction SilentlyContinue; $script:StatoBuono = $null
+        Salva-Stato @{ programmi = @('C:\a.exe') }; Uguale (Test-Path "$FileStato.prima") $false 'riserva al primo salvataggio:'
+        Salva-Stato @{ programmi = @('C:\a.exe', 'C:\b.exe'); piano = 'p1' }; Uguale (Test-Path "$FileStato.nuovo") $false 'file provvisorio rimasto:'
+        $s = Leggi-Stato; Uguale ($s.programmi -join ',') 'C:\a.exe,C:\b.exe'; Uguale $s.piano 'p1'
+        Uguale ((Get-Content "$FileStato.prima" -Raw | ConvertFrom-Json).programmi -join ',') 'C:\a.exe' 'riserva:'; Uguale ([IO.File]::ReadAllBytes($FileStato)[0]) 123 'senza BOM:'
+    }
+    Prova 'ricordo che non si può scrivere: dà errore e il file di prima resta intero' {
+        Salva-Stato @{ programmi = @('C:\a.exe') }; $fermo = [IO.File]::Open($FileStato, 'Open', 'Read', 'Read')
+        try { Errore { Salva-Stato @{ programmi = @() } } 'in-gioco.flag non si può scrivere' } finally { $fermo.Dispose() }
+        Uguale ((Leggi-Stato).programmi -join ',') 'C:\a.exe'; Uguale (Test-Path "$FileStato.nuovo") $false 'file provvisorio rimasto:'
+    }
+    Prova 'ricordo rovinato: si mette da parte e si riparte dalla memoria o dalla riserva, mai da zero se si può evitare' {
+        $rotto = '{"programmi":["C:\\a'; $avvisi = { @((Get-Content $FileLog -Encoding UTF8) -like '*AVVISO: Non riesco a leggere il ricordo*').Count }; $prima = & $avvisi
+        # 1. Il motore ha in memoria l'ultimo ricordo buono
+        Salva-Stato @{ programmi = @('C:\a.exe') }; Salva-Stato @{ programmi = @('C:\a.exe', 'C:\b.exe') }; [IO.File]::WriteAllText($FileStato, $rotto)
+        Uguale ((Leggi-Stato).programmi -join ',') 'C:\a.exe,C:\b.exe' 'dalla memoria:'; Uguale ([IO.File]::ReadAllText("$FileStato.illeggibile")) $rotto 'copia al sicuro:'
+        Uguale @((Get-Content $FileStato -Raw | ConvertFrom-Json).programmi).Count 2 'il file torna leggibile:'
+        # 2. Dopo un riavvio la memoria non c'è più: vale la riserva. Qui il file è pieno di zeri, come dopo uno spegnimento a metà scrittura
+        $script:StatoBuono = $null; [IO.File]::WriteAllText("$FileStato.prima", '{"programmi":["C:\\a.exe"],"piano":"p9"}'); [IO.File]::WriteAllBytes($FileStato, (New-Object byte[] 64))
+        $s = Leggi-Stato; Uguale ($s.programmi -join ',') 'C:\a.exe' 'dalla riserva:'; Uguale $s.piano 'p9'; Uguale ([IO.File]::ReadAllBytes("$FileStato.illeggibile").Length) 64 'copia al sicuro:'
+        Uguale (& $avvisi) $prima 'fin qui nessun avviso:'
+        # 3. Niente memoria e niente riserva: il file resta da parte e chi usa il programma viene avvisato
+        Remove-Item "$FileStato.prima"; $script:StatoBuono = $null; [IO.File]::WriteAllText($FileStato, $rotto)
+        $s = Leggi-Stato; Uguale @($s.programmi).Count 0; Uguale ([IO.File]::ReadAllText("$FileStato.illeggibile")) $rotto 'copia al sicuro:'; Uguale (& $avvisi) ($prima + 1) 'avviso:'
+        Remove-Item "$FileStato*"; $script:StatoBuono = $null
+    }
+    Prova 'se il ricordo non si può scrivere, non interviene' {
+        & {
+            $passi = 'Bilancia', 'Svuota-Ollama', 'Svuota-ComfyUI', 'Ferma-Contenitori', 'Rallenta-Fissi', 'Frena-Sfondo', 'Cambia-Piano', 'Controlla-Potenza', 'Chiudi-Programmi', 'Alleggerisci-Ram', 'Controlla-Disco'
+            # Definiti qui dentro, valgono solo per questa prova
+            . ([scriptblock]::Create(($passi | ForEach-Object { "function $_ { `$script:toccato += '$_' }" }) -join "`n")); function Pubblica { }
+            Remove-Item "$FileStato*" -ErrorAction SilentlyContinue; $g = Nuova-Partita ([pscustomobject]@{ Id = 10; Nome = 'gioco'; Percorso = 'D:\G\g.exe' }); $g.Modo = 'attiva'
+            function Salva-Stato { throw 'disco pieno' }; $script:toccato = @(); Entra-In-Gioco $g 'prova'
+            Uguale ($script:toccato -join ',') '' 'passi fatti senza ricordo:'; Vero ((Get-Content $FileLog -Encoding UTF8) -like '*per ora non intervengo (disco pieno)') 'manca la riga nel registro'
+            # Controprova: quando il ricordo si scrive, i passi partono tutti
+            function Salva-Stato { }; $script:toccato = @(); Entra-In-Gioco $g 'prova'; Uguale $script:toccato.Count $passi.Count 'passi con il ricordo:'
+        }
+    }
+
+    'RAM e maschere'
+    Prova 'la RAM non si alleggerisce mai al gioco, alla sua famiglia e ai protetti' {
+        $cartelle = $script:Cartelle
+        try {
+            $script:Cartelle = @('E:\GiochiProva\*'); $Cfg.alleggerisciRam = @('javaw', 'avvia', 'nipote', 'aiuto', 'chrome', 'discord', 'powershell', 'altrogioco'); $Cfg.alleggerisciComandi = @('*server.py*')
+            # Il gioco è javaw (10), avviato da «avvia» (5); 11 e 12 sono suoi figli, 13 sta nella sua cartella, 25 è un altro programma in una cartella di giochi
+            $foto = Foto @(@(5, 1, 'avvia', 'C:\L\avvia.exe', 0), @(10, 5, 'javaw', 'D:\Mine\javaw.exe', 0), @(11, 10, 'javaw', 'C:\altro\javaw.exe', 0), @(12, 11, 'nipote', 'C:\n.exe', 0), @(13, 1, 'aiuto', 'D:\Mine\aiuto.exe', 0),
+                @(20, 1, 'javaw', 'C:\Java\javaw.exe', 0), @(21, 1, 'chrome', 'C:\c\chrome.exe', 0), @(22, 1, 'discord', 'C:\d\discord.exe', 0), @(23, 1, 'python', 'C:\py\python.exe', 0), @(24, 1, 'altro', 'C:\a.exe', 0),
+                @(25, 1, 'altrogioco', 'E:\GiochiProva\x\altrogioco.exe', 0), @($PID, 1, 'powershell', 'C:\p.exe', 0))
+            $r = @(Da-Alleggerire $foto ([pscustomobject]@{ Id = 10 }) @{ 10 = 'javaw server.py'; 23 = 'python server.py'; 24 = 'altro x' })
+            Uguale (@($r | Where-Object { -not $_.Salta } | ForEach-Object Id | Sort-Object) -join ',') '20,21,23' 'da alleggerire:'
+            Uguale (@($r | Where-Object Salta | ForEach-Object Id | Sort-Object) -join ',') '5,10,11,12,13,22,25' 'da non toccare:'
+            # Senza una partita in corso restano fuori solo i protetti e le cartelle di giochi
+            Uguale (@(Da-Alleggerire $foto $null @{} | Where-Object { -not $_.Salta } | ForEach-Object Id | Sort-Object) -join ',') '5,10,11,12,13,20,21'
+        } finally { $script:Cartelle = $cartelle; $Cfg.alleggerisciRam = @(); $Cfg.alleggerisciComandi = @() }
+    }
+    Prova 'il gioco non viene aperto nemmeno se il suo nome è tra i programmi da alleggerire' {
+        $n = "giocoram$PID"; $m = "altroram$PID"; [void](New-Item -ItemType Directory "$tmp\ramg", "$tmp\rama"); Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\ramg\$n.exe"; Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\rama\$m.exe"
+        $gioco = Start-Process "$tmp\ramg\$n.exe" '-n 60 127.0.0.1' -WindowStyle Hidden -PassThru; $altro = Start-Process "$tmp\rama\$m.exe" '-n 60 127.0.0.1' -WindowStyle Hidden -PassThru
+        try {
+            $Cfg.alleggerisciRam = @($n, $m); $g = [pscustomobject]@{ Id = $gioco.Id }; $scelti = @(Da-Alleggerire (Foto-Processi) $g)
+            Uguale (@($scelti | Where-Object Salta | ForEach-Object Id) -join ',') "$($gioco.Id)" 'da non toccare:'; Uguale (@($scelti | Where-Object { -not $_.Salta } | ForEach-Object Id) -join ',') "$($altro.Id)" 'da alleggerire:'
+            Alleggerisci-Ram $g; $r = Get-Content $FileLog -Encoding UTF8
+            Vero ($r -like "*RAM: non tocco $n, perché è il gioco*") 'manca la riga sul gioco'; Vero ($r -like '*RAM libera: da * (alleggeriti 1 programmi, nessuno chiuso)') 'il programma che non è il gioco andava alleggerito, e solo lui'
+        } finally { Stop-Process -Id $gioco.Id, $altro.Id -ErrorAction SilentlyContinue; $Cfg.alleggerisciRam = @() }
+    }
+    Prova 'maschere dei core esatte anche tra 54 e 63 thread' {
+        Uguale (Maschera-Piena 1) 1; Uguale (Maschera-Piena 16) 65535; Uguale ('{0:X}' -f (Maschera-Piena 56)) 'FFFFFFFFFFFFFF'; Uguale ('{0:X}' -f (Maschera-Piena 63)) '7FFFFFFFFFFFFFFF'; Uguale (Maschera-Piena 64) -1
+        foreach ($t in 1..63) { $m = Maschera-Piena $t; Uguale ([Convert]::ToString($m, 2)) ('1' * $t) "$t thread:" }
+        # Il conto di prima, con le potenze in virgola mobile: a 56 thread dava un bit solo, quindi nessun programma risultava «con tutti i core» e nessuno veniva limitato
+        Vero ([long]([math]::Pow(2, 56) - 1) -ne (Maschera-Piena 56)) 'il vecchio conto a 56 thread tornava giusto'
+        Uguale ('{0:X}' -f (Maschera-Core 8 16 2)) 'F000'; Uguale ('{0:X}' -f (Maschera-Core 28 56 2)) 'F0000000000000'; Uguale ('{0:X}' -f (Maschera-Core 30 60 3)) 'FC0000000000000'; Uguale ('{0:X}' -f (Maschera-Core 63 63 2)) '6000000000000000'
+        # Fino a 52 thread il conto nuovo e quello vecchio coincidono; gli ultimi core stanno sempre dentro la maschera piena
+        foreach ($t in 12, 16, 24, 32, 48, 52) { Uguale (Maschera-Core ($t / 2) $t 2) ([long](([math]::Pow(2, 4) - 1) * [math]::Pow(2, $t - 4))) "$t thread:" }
+        foreach ($t in 54, 56, 60, 62) { $m = Maschera-Core ($t / 2) $t 2; Uguale ($m -band (Maschera-Piena $t)) $m "$t thread:"; Uguale ([Convert]::ToString($m, 2)) ('1111' + '0' * ($t - 4)) "$t thread:" }
+        Uguale (Maschera-Core 32 64 2) 0 'oltre 63 thread resta spento:'
+    }
 
     Prova 'dopo il gioco: solo programmi dell''utente, mai gioco, Windows, protetti o altri utenti' {
         $f = @{}; foreach ($r in @(@(10, 1, 1, 'gioco', 'C:\G\gioco.exe'), @(20, 1, 1, 'editor', 'C:\e.exe'), @(30, 10, 1, 'figlio', 'C:\x.exe'), @(1, 0, 1, 'avviatore', 'C:\a.exe'), @(40, 2, 1, 'discord', 'C:\d.exe'), @(50, 2, 1, 'servizio', "$env:WINDIR\System32\s.exe"), @(60, 2, 0, 'altro', 'C:\o.exe'), @(70, 2, 1, 'aiuto', 'C:\G\bin\aiuto.exe'), @(80, 2, 1, 'SuperLauncher', 'C:\l.exe'), @(90, 2, 1, 'secondo', 'D:\steamapps\common\B\b.exe'), @(95, 2, 1, 'senza', $null))) { $f[$r[0]] = [pscustomobject]@{ Id = $r[0]; Padre = $r[1]; Sessione = $r[2]; Nome = $r[3]; Percorso = $r[4] } }
@@ -421,6 +578,50 @@ try {
             $script:pausaFino = (Get-Date).AddSeconds(-1); Un-Giro; Uguale $script:Pausa $false; Uguale $script:detto 'Pausa finita'
             Metti-Pausa $true; Uguale $script:pausaFino $null; Un-Giro; Uguale $script:Pausa $true; Metti-Pausa $false
         }
+    }
+    # Le funzioni di ciclo.ps1 che servono a una prova, prese dal file senza farlo partire
+    $delCiclo = { param([string[]]$nomi) $albero = [Management.Automation.Language.Parser]::ParseFile("$qui\ciclo.ps1", [ref]$null, [ref]$null)
+        $f = @($albero.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -in $nomi }, $true)); if ($f.Count -ne $nomi.Count) { throw "in ciclo.ps1 mancano: $($nomi -join ', ')" }
+        [scriptblock]::Create(($f | ForEach-Object { $_.Extent.Text }) -join "`n") }
+    Prova 'scelta di un programma: un ordine solo cambia i due elenchi insieme, e le scelte veloci non si perdono' {
+        $salvo = $Cfg
+        try {
+            & {
+                . (& $delCiclo 'Scegli-Programma', 'Libera-Protetti', 'Esegui-Ordine')
+                function Carica-Config { $script:Cfg = Leggi-Config $FileConfig }; function Pubblica-Config { $script:pubblicate++ }
+                $FileConfig = "$tmp\scelte.json"; $FileStato = "$tmp\nessuno.flag"; $script:pubblicate = 0
+                Set-Content $FileConfig '{"lingua":"it","chiudiProgrammi":["vecchio"],"bilanciamento":{"proteggi":["mio"]}}'
+                $ordine = { param($nome, $scelta) Esegui-Ordine ([pscustomobject]@{ Azione = 'programma'; Voce = $nome; Valore = $scelta }) }
+                $elenchi = { $j = Get-Content $FileConfig -Raw -Encoding UTF8 | ConvertFrom-Json; "$($j.chiudiProgrammi -join ',') / $($j.bilanciamento.proteggi -join ',')" }
+                # Tre scelte una dietro l'altra, come tre clic veloci: con i due ordini separati di prima l'ultima cancellava le altre
+                & $ordine 'uno' 2; & $ordine 'due' 2; & $ordine 'tre' 1; Uguale (& $elenchi) 'vecchio,uno,due / mio,tre'
+                # Da «chiudi» a «lascia stare»: esce da un elenco ed entra nell'altro nella stessa scrittura
+                & $ordine 'UNO' 1; Uguale (& $elenchi) 'vecchio,due / mio,tre,UNO'
+                & $ordine 'due' 0; & $ordine 'tre' 0; & $ordine 'uno' 0; Uguale (& $elenchi) 'vecchio / mio'; Uguale $script:pubblicate 7 'la finestra riceve ogni volta la configurazione nuova:'
+                Uguale (Get-Content $FileConfig -Raw -Encoding UTF8 | ConvertFrom-Json).lingua 'it' 'il resto della configurazione:'
+                Errore { Scegli-Programma 'x' 7 } 'scelta non valida'; Errore { Scegli-Programma '' 1 } 'scelta non valida'; Uguale (& $elenchi) 'vecchio / mio' 'dopo un ordine sbagliato:'
+            }
+        } finally { $script:Cfg = $salvo }
+    }
+    Prova 'Controllo PC in partita non parte, e la finestra ha sempre una risposta' {
+        & {
+            . (& $delCiclo 'Esegui-Controlli'); $script:volte = 0
+            function Controlli-PC { $script:volte++; [pscustomobject]@{ Nome = 'x'; Esito = 'ok'; Testo = 't'; Apri = ''; Obiettivo = '' } }
+            try {
+                $script:gioco = [pscustomobject]@{ Id = 1 }; $r = @(Esegui-Controlli); Uguale $script:volte 0 'controlli fatti in partita:'; Uguale $r.Count 1
+                Uguale $r[0].Testo 'In partita il controllo non parte, per non disturbare il gioco. Riprova a partita finita.'; Uguale $r[0].Esito 'info'
+                $script:gioco = $null; $r = @(Esegui-Controlli); Uguale $script:volte 1 'fuori partita:'; Uguale $r[0].Nome 'x'
+                function Controlli-PC { throw 'driver muto' }; $r = @(Esegui-Controlli); Uguale $r.Count 1; Uguale $r[0].Testo 'Il controllo non è riuscito: driver muto'
+                Vero ((Get-Content $FileLog -Encoding UTF8) -like '*Controllo PC non riuscito: driver muto') 'manca la riga nel registro'
+            } finally { $script:gioco = $null }
+        }
+    }
+    Prova 'Controllo PC nella finestra: in partita il pulsante è spento e la pagina non fa partire niente' {
+        $c = [IO.File]::ReadAllText("$qui\src\Finestra.cs")
+        Vero ($c -match 'case "ordine:controlli": if \(inPartita\) break;') 'il pulsante parte anche in partita'
+        Vero ($c -match 'nome == "ControlloPC" && !opz\.Demo\) \{ if \(string\.IsNullOrEmpty\(controlliVisti\) && !inPartita\)') 'entrando nella pagina il controllo parte anche in partita'
+        Vero ($c -match 'if \(inPartita\) \{ v\["puoControllare"\] = false;') 'il pulsante non si spegne'
+        Uguale ([regex]::Matches($c, 'ponte\.Invia\("controlli"\)').Count) 3 'punti che fanno partire il controllo (ognuno deve guardare inPartita):'
     }
 
     'Dischi USB'
@@ -585,6 +786,13 @@ try {
         }
         Uguale (Segnato-Controller 'VID_0000&PID_0000') $false
     }
+    Prova 'verso internet c''è un solo collegamento, e parte con un clic' {
+        $codice = foreach ($f in @(Get-ChildItem "$qui\src" -Include *.cs, *.xaml -Recurse) + (Get-Item "$qui\motore.ps1", "$qui\controllo.ps1", "$qui\ciclo.ps1")) { [IO.File]::ReadAllText($f.FullName) }
+        $siti = @([regex]::Matches(($codice -join "`n"), 'https?://([A-Za-z0-9.-]+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+        Uguale ($siti -join ' ') '127.0.0.1 github.com schemas.microsoft.com www.pcgamingwiki.com' 'indirizzi nel codice:'
+        $righe = @(Select-String -Path "$qui\src\*.cs" -Pattern 'pcgamingwiki\.com/' -SimpleMatch:$false); Uguale $righe.Count 1 'punti che aprono PCGamingWiki:'; Vero ($righe[0].Line -match 'case "ordine:wiki"') 'deve stare nel clic del pulsante'
+        Vero ([IO.File]::ReadAllText("$qui\README.md") -match 'PCGamingWiki' -and [IO.File]::ReadAllText("$qui\README.en.md") -match 'PCGamingWiki') 'il README deve dirlo'
+    }
     Prova 'i collegamenti interni dei README portano a un titolo che esiste' {
         foreach ($f in 'README.md', 'README.en.md') {
             $testo = [IO.File]::ReadAllText("$qui\$f"); $titoli = @([regex]::Matches($testo, '(?m)^#{1,6} (.+?)\s*$') | ForEach-Object { ($_.Groups[1].Value.ToLowerInvariant() -replace '[^\p{L}\p{N}\- _]' -replace ' ', '-') })
@@ -743,7 +951,8 @@ try {
     }
     Prova 'in inglese nella finestra non resta niente in italiano' {
         # Restano com'erano solo i nomi propri, le date e i programmi inventati dei dati di esempio
-        $resto = @(Get-Content "$tmp\foto-en\mancanti.txt" -Encoding UTF8 | Where-Object { $_ -notmatch '^(PlayHush|llm-7b|converter|cloudsync|Example .*|example \(78%|\d+ \w{3}, [\d:]+)$' }); Uguale ($resto -join ' | ') ''
+        Uguale @(Get-ChildItem "$tmp\foto-en\mancanti*.txt").Count 2 'elenchi dei testi rimasti in italiano (uno per tema):'
+        $resto = @(Get-Content "$tmp\foto-en\mancanti*.txt" -Encoding UTF8 | Sort-Object -Unique | Where-Object { $_ -notmatch '^(PlayHush|llm-7b|converter|cloudsync|Example .*|example \(78%|\d+ \w{3}, [\d:]+)$' }); Uguale ($resto -join ' | ') ''
     }
     Prova 'si installa, si aggiorna e si toglie senza lasciare niente' {
         $b = "$tmp\inst"; $dati = "$b\Locale\PlayHush"; $qui2 = "$b\Locale\Programs\PlayHush\PlayHush.exe"; [void](New-Item -ItemType Directory -Force $dati); Set-Content "$dati\config.json" '{}'; Set-Content "$dati\partite.csv" 'x'; Set-Content "$dati\mio.txt" 'x'
@@ -759,6 +968,24 @@ try {
             & $fai $exe '--installa'; & $fai $exe '--disinstalla --silenzioso --tutto'
             Uguale (@(Get-ChildItem $dati).Name -join ',') 'mio.txt' 'nella cartella dei dati resta solo ciò che non è nostro:'; Vero (-not (Test-Path $qui2)) 'programma rimasto'
         } finally { Remove-Item $voce -ErrorAction SilentlyContinue }
+    }
+    Prova 'installato di nuovo mentre è aperto: si chiude, si aggiorna e riparte; in partita non si disturba' {
+        $b = "$tmp\inst2"; $dati = "$b\dati"; $qui2 = "$b\Locale\Programs\PlayHush\PlayHush.exe"; [void](New-Item -ItemType Directory -Force $dati); Set-Content "$dati\config.json" '{"modo":"osserva"}'
+        $arg = "--base `"$b`" --dati `"$dati`" --prova nessun-gioco-$PID"; $voce = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PlayHushProva'
+        $fai = { param($cosa) $p = Start-Process $exe "$arg $cosa" -PassThru; [void]$p.Handle; if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "bloccato: $cosa" }; Uguale $p.ExitCode 0 $cosa }
+        $aperti = { @(Get-CimInstance Win32_Process -Filter "Name='PlayHush.exe'" | Where-Object { $_.ExecutablePath -eq $qui2 } | ForEach-Object { [int]$_.ProcessId }) }
+        $avvii = { @(Get-Content "$dati\game-watch.log" -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ -match ' Avvio v' }).Count }
+        try {
+            & $fai '--installa'; Start-Sleep -Milliseconds 500; Uguale (& $aperti).Count 0 'era chiuso, resta chiuso:'
+            $p1 = Start-Process $qui2 "$arg --nascosto" -PassThru; Aspetta { (& $avvii) -eq 1 } 40 'la copia installata non parte'
+            # Aperto e fermo: la copia vecchia esce da sola e ne parte una nuova
+            Set-Content "$qui2.segno" 'x'; & $fai '--installa'; Aspetta { $p1.HasExited } 5 'la copia vecchia doveva essere già uscita'
+            Aspetta { (& $avvii) -eq 2 -and (& $aperti).Count -eq 1 } 40 'non è ripartito'; $p2 = (& $aperti)[0]; Vero ($p2 -ne $p1.Id) 'è rimasta la copia vecchia'
+            Vero ((Get-Content "$dati\game-watch.log" -Encoding UTF8) -match 'Programma chiuso') 'la copia vecchia doveva chiudere con ordine'
+            # In partita: il file si cambia, ma chi sta lavorando non viene chiuso
+            Set-Content "$dati\in-gioco.flag" '{}'; & $fai '--installa'; Start-Sleep -Seconds 2
+            Uguale ((& $aperti) -join ',') "$p2" 'in partita doveva restare la stessa copia:'; Uguale (Get-FileHash $qui2).Hash (Get-FileHash $exe).Hash 'il file nuovo doveva comunque arrivare:'
+        } finally { foreach ($id in (& $aperti)) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }; Remove-Item $voce -ErrorAction SilentlyContinue }
     }
     # Caricato dalla memoria: il file resta libero
     $lib = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
@@ -791,27 +1018,30 @@ try {
         'Giro completo con un finto gioco'
         $null = & "$qui\compila.ps1" -Uscita $exe
         # Copie di ping con nomi unici, così le prove non scambiano altri programmi per i loro
-        $nomeG = "fintogioco$PID"; $nomeF = "fintofondo$PID"; Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\$nomeG.exe"; Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\$nomeF.exe"
+        # Gioco e programma di sfondo stanno in due cartelle diverse: chi sta in quella del gioco (o sotto) è di famiglia, e la sua RAM non si tocca
+        $nomeG = "fintogioco$PID"; $nomeF = "fintofondo$PID"; [void](New-Item -ItemType Directory "$tmp\sfondo", "$tmp\gioco1"); $exeG = "$tmp\gioco1\$nomeG.exe"; Copy-Item "$env:WINDIR\System32\ping.exe" $exeG; Copy-Item "$env:WINDIR\System32\ping.exe" "$tmp\sfondo\$nomeF.exe"
         $d = "$tmp\giro"; [void](New-Item -ItemType Directory $d)
-        Set-Content "$d\config.json" "{`"lingua`":`"it`",`"intervalloSecondi`":1,`"attesaRipristino`":4,`"notificaFine`":false,`"sfondo`":{`"attivo`":false},`"ollama`":{`"indirizzo`":`"http://127.0.0.1:9`"},`"comfyui`":{`"azione`":`"niente`"},`"rallentaSempre`":[`"$nomeF`"],`"alleggerisciRam`":[`"$nomeF`"],`"potenza`":{`"controlla`":false}}"
+        $cfgGiro = "{`"lingua`":`"it`",`"intervalloSecondi`":1,`"attesaRipristino`":4,`"notificaFine`":false,`"sfondo`":{`"attivo`":false},`"ollama`":{`"indirizzo`":`"http://127.0.0.1:9`"},`"comfyui`":{`"azione`":`"niente`"},`"rallentaSempre`":[`"$nomeF`"],`"alleggerisciRam`":[`"$nomeF`",`"$nomeG`"],`"potenza`":{`"controlla`":false}}"
+        Set-Content "$d\config.json" $cfgGiro
         $avvia = { Start-Process $exe "--nascosto --prova $nomeG --dati `"$d`"" -PassThru }
-        $fondo = Start-Process "$tmp\$nomeF.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; $fondo.PriorityClass = 'Normal'
+        $fondo = Start-Process "$tmp\sfondo\$nomeF.exe" '-n 600 127.0.0.1' -WindowStyle Hidden -PassThru; $fondo.PriorityClass = 'Normal'
         $reg = { Get-Content "$d\game-watch.log" -Encoding UTF8 -ErrorAction SilentlyContinue }
         $classe = { "$((Get-Process -Id $fondo.Id).PriorityClass)" }
         $w = $null; $g = $null
         try {
             Prova 'entra in gioco, aspetta e ripristina' {
-                $g = Start-Process "$tmp\$nomeG.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; $script:w = & $avvia
+                $g = Start-Process $exeG '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; $script:w = & $avvia
                 Aspetta { (& $classe) -eq 'Idle' } 40 'priorità abbassata'; Aspetta { (& $reg) -like '*RAM libera*' } 15 'RAM alleggerita'
+                Vero ((& $reg) -like "*RAM: non tocco $nomeG, perché è il gioco*") 'il gioco è tra i programmi da alleggerire: andava saltato e detto nel registro'
                 Stop-Process -Id $g.Id; Aspetta { Test-Path "$d\partite.csv" } 15 'rapporto'
                 Uguale (& $classe) 'Idle' 'durante l''attesa resta tutto fermo:'; Aspetta { -not (Test-Path "$d\in-gioco.flag") } 15 'ripristino'; Uguale (& $classe) 'Normal'
                 $r = @(Import-Csv "$d\partite.csv" -Delimiter ';'); Uguale $r.Count 1; Uguale $r[0].Gioco $nomeG; Uguale $r[0].Modo 'attiva'; Uguale $r[0].Titolo $nomeG
             }
             Prova 'gioco riavviato subito: non ripristina a metà' {
                 $n = @((& $reg) -like '*Ripristino completato*').Count
-                $g = Start-Process "$tmp\$nomeG.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Aspetta { (& $classe) -eq 'Idle' } 15 'secondo ingresso'; Start-Sleep 1
+                $g = Start-Process $exeG '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Aspetta { (& $classe) -eq 'Idle' } 15 'secondo ingresso'; Start-Sleep 1
                 Stop-Process -Id $g.Id; Aspetta { @(Import-Csv "$d\partite.csv" -Delimiter ';').Count -eq 2 } 15 'secondo rapporto'
-                $script:g = Start-Process "$tmp\$nomeG.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Aspetta { @((& $reg) -like '*GIOCO rilevato*').Count -eq 3 } 10 'terzo ingresso'
+                $script:g = Start-Process $exeG '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Aspetta { @((& $reg) -like '*GIOCO rilevato*').Count -eq 3 } 10 'terzo ingresso'
                 Start-Sleep 5; Uguale @((& $reg) -like '*Ripristino completato*').Count $n; Uguale (& $classe) 'Idle'
             }
             Prova 'programma interrotto a metà gioco: al riavvio rimette a posto' {
@@ -820,13 +1050,13 @@ try {
             }
             Prova 'in sola osservazione non tocca niente' {
                 Stop-Process -Id $script:w.Id -Force; (Get-Content "$d\config.json") -replace '^\{', '{"modo":"osserva",' | Set-Content "$d\config.json"; $script:w = & $avvia
-                $script:g = Start-Process "$tmp\$nomeG.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Aspetta { (& $reg) -like '*modo osserva*GIOCO*' -or (& $reg) -like '*GIOCO rilevato*modo osserva*' } 40 'ingresso'; Start-Sleep 3
+                $script:g = Start-Process $exeG '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Aspetta { (& $reg) -like '*modo osserva*GIOCO*' -or (& $reg) -like '*GIOCO rilevato*modo osserva*' } 40 'ingresso'; Start-Sleep 3
                 Uguale (& $classe) 'Normal'; Uguale (Test-Path "$d\in-gioco.flag") $false; Stop-Process -Id $script:g.Id; Aspetta { @(Import-Csv "$d\partite.csv" -Delimiter ';' | Where-Object Modo -eq 'osserva').Count -eq 1 } 15 'rapporto'
             }
             Prova 'chi disturba viene frenato in pochi secondi, poi torna tutto com''era' {
                 # Il disturbatore sta in un'altra cartella: chi sta in quella del gioco è di famiglia e non si tocca.
                 # Il giro normale è ogni 60 secondi: a reagire può essere solo la vedetta. Soglie basse, così basta un disturbo piccolo
-                Stop-Process -Id $script:w.Id -Force; $d2 = "$tmp\giro2"; [void](New-Item -ItemType Directory $d2, "$tmp\gioco2", "$tmp\altro2"); Copy-Item "$tmp\$nomeG.exe" "$tmp\gioco2"; $nomeB = "fintopeso$PID"
+                Stop-Process -Id $script:w.Id -Force; $d2 = "$tmp\giro2"; [void](New-Item -ItemType Directory $d2, "$tmp\gioco2", "$tmp\altro2"); Copy-Item $exeG "$tmp\gioco2"; $nomeB = "fintopeso$PID"
                 (Get-Content "$d\config.json") -replace '"modo":"osserva",', '' -replace '"intervalloSecondi":1', '"intervalloSecondi":60,"letturePerEntrare":1,"bilanciamento":{"cpuTotaleMinima":1,"coreMinimi":1}' | Set-Content "$d2\config.json"
                 Add-Type -TypeDefinition 'using System; using System.Threading; class P { static void Main() { for (int i = 0; i < 3; i++) new Thread(delegate() { while (true) { } }) { IsBackground = true }.Start(); Thread.Sleep(60000); } }' -OutputAssembly "$tmp\altro2\$nomeB.exe" -OutputType WindowsApplication
                 $script:g = Start-Process "$tmp\gioco2\$nomeG.exe" '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; $script:w = Start-Process $exe "--nascosto --prova $nomeG --dati `"$d2`"" -PassThru; [void]$script:w.Handle
@@ -841,10 +1071,25 @@ try {
                     Uguale (@((& $reg2) -match ' errore|Vedetta ferma') -join ' | ') '' 'errori:'
                 } finally { Stop-Process -Id $peso.Id -Force -ErrorAction SilentlyContinue; Stop-Process -Id $script:g.Id -Force -ErrorAction SilentlyContinue }
             }
+            Prova 'Windows si spegne a metà partita: salva la partita e rimette a posto solo al prossimo avvio' {
+                $d3 = "$tmp\giro3"; [void](New-Item -ItemType Directory $d3); Set-Content "$d3\config.json" $cfgGiro; $reg3 = { Get-Content "$d3\game-watch.log" -Encoding UTF8 -ErrorAction SilentlyContinue }
+                $avvia3 = { $p = Start-Process $exe "--nascosto --prova $nomeG --dati `"$d3`"" -PassThru; [void]$p.Handle; $p }; Uguale (& $classe) 'Normal' 'prima:'
+                $script:g = Start-Process $exeG '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; $script:w = & $avvia3
+                Aspetta { (& $classe) -eq 'Idle' } 40 'priorità abbassata'; Vero (Test-Path "$d3\in-gioco.flag") 'manca lo stato su disco'; Start-Sleep 2
+                # Lo stesso ordine che arriva quando Windows si spegne (qui senza spegnere il PC)
+                $spegni = New-Object Threading.EventWaitHandle $false, 'AutoReset', 'PlayHushProvaSpegni'; [void]$spegni.Set(); $spegni.Dispose(); $o = [Diagnostics.Stopwatch]::StartNew()
+                Vero ($script:w.WaitForExit(15000)) 'non si chiude'; Vero ($o.Elapsed.TotalSeconds -lt 4) "ci ha messo $([math]::Round($o.Elapsed.TotalSeconds, 1)) secondi: Windows ne concede circa 4"
+                Uguale (Test-Path "$d3\in-gioco.flag") $true 'il ricordo resta su disco:'; Uguale (& $classe) 'Idle' 'niente rimesso a posto adesso:'
+                $r = @(Import-Csv "$d3\partite.csv" -Delimiter ';'); Uguale $r.Count 1 'partita salvata:'; Uguale $r[0].Gioco $nomeG
+                Vero ((& $reg3) -like '*Windows si spegne: rimetto a posto al prossimo avvio') 'manca la riga nel registro'; Uguale @((& $reg3) -like '*Ripristino completato*').Count 0 'ripristini fatti allo spegnimento:'
+                # Al prossimo avvio, senza il gioco, torna tutto com'era
+                Stop-Process -Id $script:g.Id; $script:w = & $avvia3; Aspetta { -not (Test-Path "$d3\in-gioco.flag") } 40 'ripristino al riavvio'; Uguale (& $classe) 'Normal' 'dopo il riavvio:'
+                Uguale @(Import-Csv "$d3\partite.csv" -Delimiter ';').Count 1 'partite dopo il riavvio:'; Uguale (@((& $reg3) -match ' errore') -join ' | ') '' 'errori:'
+            }
             Prova 'PresentMon è incluso e si estrae da solo' { Uguale (Get-FileHash "$d\PresentMon-2.6.1-x64.exe").Hash (Get-FileHash "$qui\terzi\PresentMon-2.6.1-x64.exe").Hash; Vero (Test-Path "$d\PresentMon-LICENSE.txt") 'licenza'; Vero ((& $reg) -like '*PresentMon trovato*') 'non trovato' }
             Prova 'nessun errore nel registro' { $e = @((& $reg) -like '* errore*'); Uguale $e.Count 0 ($e -join ' | ') }
         } finally { foreach ($p in $script:w, $script:g, $fondo) { if ($p) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }; Get-Process $nomeG -ErrorAction SilentlyContinue | Stop-Process -Force }
-        if ($script:no) { 'Registro del giro:'; & $reg | ForEach-Object { "    $_" } }
+        if ($script:no) { foreach ($x in $d, "$tmp\giro2", "$tmp\giro3") { if (Test-Path "$x\game-watch.log") { "Registro del giro ($(Split-Path $x -Leaf)):"; Get-Content "$x\game-watch.log" -Encoding UTF8 | ForEach-Object { "    $_" } } } }
     }
 } finally { Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 "`n$($script:ok) prove riuscite, $($script:no) fallite"

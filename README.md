@@ -60,9 +60,21 @@
 
 **Quanti FPS aspettarsi.** Più il PC è occupato, più si sente la differenza. A PC libero gli FPS sono già quelli che la tua scheda video può dare, e PlayHush resta di guardia per conservarli. [Qui ci sono tutte le misure](#-quanto-serve-davvero).
 
+**Prima di fidarti, tre cose da sapere**
+
+- **Cosa è misurato:** per ora un solo PC e un solo gioco. A PC libero la differenza è zero. A PC occupato il limite di core ha riportato gli FPS medi da 53,6 a 77,7. La priorità da sola non ha dato niente.
+- **Cosa non è ancora misurato:** il limite di FPS consigliato e la scelta dei core letta da Windows. Ci sono, ma senza numeri che li confermino.
+- **Cosa non fa:** non apre e non modifica il processo del gioco e non ci mette dentro DLL. Non chiede i permessi di amministratore, tranne uno facoltativo per misurare gli FPS. Non alza la priorità del gioco e non tocca timer o memoria di Windows. Non cambia tensioni o frequenze della scheda video. Nel registro di Windows scrive solo la voce che serve a disinstallarlo.
+
 ## 🆕 Novità
 
-**Nella 6.5:**
+**Nella 6.6:**
+
+- **Sperimentale, quali core:** chi disturba il gioco va sui core a basso consumo (Intel ibridi) o su quelli senza la cache in più (AMD X3D doppi), letti da Windows. Se la risposta non è chiara resta il metodo di prima. Non è ancora provata su quei processori.
+- **PCGamingWiki:** nei dettagli di una partita un pulsante cerca il gioco su quel sito. Parte solo se lo premi.
+- **Aggiornamenti silenziosi:** se PlayHush viene aggiornato mentre è aperto si chiude, si aggiorna e riparte da solo. Se stai giocando aspetta il prossimo avvio.
+
+**Dalla 6.5:**
 
 - **Andatura:** il rapporto dice tra quali valori sono stati gli FPS per 8 secondi su 10. Se con G-Sync un gioco cambia molto ritmo per due partite di fila, propone un limite di FPS che ha retto quasi sempre. È un consiglio: PlayHush non lo scrive da nessuna parte.
 
@@ -254,11 +266,12 @@ Le scelte più comuni sono nella pagina **Impostazioni**. Per le altre: **Impost
 | `chiudiAltri` | chiude e poi riapre anche ogni altro programma con una finestra aperta, compresi quelli installati in futuro | spento |
 | `sfondo.attivo` | mette tutti i programmi in background dopo il gioco | `true` |
 | `contenitoriDocker` | contenitori da fermare e poi riaccendere | vuoto |
-| `comfyui.azione` | `libera` la memoria, `chiudi` (richiede anche `comfyui.percorso`) o `niente` | `libera` |
+| `comfyui.azione` | `libera` la memoria, `chiudi` (libera la memoria e poi gli chiede di uscire, mai a forza: se non ha una finestra resta aperto; richiede anche `comfyui.percorso`) o `niente` | `libera` |
 | `memoriaVideo.giochi` | GB che servono a un gioco, se vuoi deciderli tu: `{ "nomegioco": 8 }` | li impara |
 | `alleggerisciRam` | programmi di cui spostare su disco la RAM ferma, senza chiuderli | vuoto |
 | `bilanciamento.proteggi` | programmi da non rallentare mai | vuoto |
 | `bilanciamento.limitaCore` | chi esagera lavora su pochi core finché giochi | `true` |
+| `bilanciamento.topologia` | sperimentale: i core lenti si leggono da Windows; con `false` sono sempre gli ultimi | `true` |
 | `obiettivo` | consigli NVIDIA da mostrare: `fps`, `equilibrato` o `qualita` | `equilibrato` |
 | `potenza.profiloAfterburner` | profilo di MSI Afterburner che deve essere attivo, da 1 a 5 (0 = nessuno) | `0` |
 | `potenza.attivitaAfterburner` | attività pianificata che avvia MSI Afterburner: se il profilo si è perso, viene riavviata | vuoto |
@@ -289,7 +302,8 @@ Le scelte più comuni sono nella pagina **Impostazioni**. Per le altre: **Impost
 
 ## 🔒 Dati e privacy
 
-- **Niente esce dal PC:** nessun account, nessuna statistica inviata. Parla solo con Ollama e ComfyUI, se li usi, agli indirizzi locali della configurazione.
+- **Niente esce dal PC da solo:** nessun account, nessuna statistica inviata. Parla solo con Ollama e ComfyUI, se li usi, agli indirizzi locali della configurazione.
+- **Un solo collegamento verso internet, e lo premi tu:** nei dettagli di una partita «Cerca il gioco su PCGamingWiki» apre il browser su quel sito. Al sito arriva il nome del gioco, niente altro. Se non lo premi non parte niente.
 - **Dove sono i dati:** in `%LOCALAPPDATA%\PlayHush`. Ci trovi configurazione, registro e `partite.csv`, che si apre anche con Excel.
 - **Se lo togli:** impostazioni e partite restano, a meno che tu non scelga di cancellarle.
 - **File temporanei:** le misure dei fotogrammi si cancellano appena lette.

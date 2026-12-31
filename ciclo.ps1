@@ -7,7 +7,7 @@ $FilePartite = "$Dati\partite.csv"
 $FileStato   = "$Dati\in-gioco.flag"      # esiste = si sta giocando
 $FileMemorie = "$Dati\memoria-giochi.json"
 $FileNvidia  = "$Dati\nvidia-prima.json"     # valori NVIDIA da rimettere con «Torna a prima»
-$script:gioco = $null; $script:sopra = 0; $script:chiusoAlle = $null; $script:Pausa = $false; $script:pausaFino = $null; $script:Esci = $false; $script:Guasto = ''; $script:attento = $script:contato = [datetime]::MinValue
+$script:gioco = $null; $script:sopra = 0; $script:chiusoAlle = $null; $script:Pausa = $false; $script:pausaFino = $null; $script:Esci = $false; $script:Spegnimento = $false; $script:Guasto = ''; $script:attento = $script:contato = [datetime]::MinValue
 
 # ---------- Dati per la finestra ----------
 
@@ -116,25 +116,53 @@ function Un-Giro {
 
 # ---------- Ordini dalla finestra ----------
 
+# Dopo un cambio al bilanciamento, a partita in corso
+function Libera-Protetti([bool]$anchePriorita) {
+    if (-not (Test-Path -LiteralPath $FileStato)) { return }
+    # Chi aveva i core limitati li riprende subito se il limite viene spento o se il programma viene protetto
+    if (-not $Cfg.bilanciamento.attivo -or -not $Cfg.bilanciamento.limitaCore) { Rimetti-Core } else { Rimetti-Core { (Protetto $_.nome) -or (Protetto $_.capo) } }
+    # Un programma appena protetto torna subito come prima, senza aspettare la fine della partita
+    if ($anchePriorita) { $ids = @((Leggi-Stato).priorita | Where-Object { Protetto $_.nome } | ForEach-Object { $_.id }); if ($ids) { Rimetti-Priorita $ids } }
+}
 function Cambia-Voce($voce, $valore) {
     Scrivi-Voce $FileConfig $voce $valore
     Carica-Config
     Scrivi "Impostazione cambiata: $voce"
-    # Chi aveva i core limitati li riprende subito se il limite viene spento o se il programma viene protetto
-    if ($voce -like 'bilanciamento.*' -and (Test-Path -LiteralPath $FileStato)) { if (-not $Cfg.bilanciamento.attivo -or -not $Cfg.bilanciamento.limitaCore) { Rimetti-Core } else { Rimetti-Core { (Protetto $_.nome) -or (Protetto $_.capo) } } }
-    # Un programma appena protetto torna subito come prima, senza aspettare la fine della partita
-    if ($voce -eq 'bilanciamento.proteggi' -and (Test-Path -LiteralPath $FileStato)) { $ids = @((Leggi-Stato).priorita | Where-Object { Protetto $_.nome } | ForEach-Object { $_.id }); if ($ids) { Rimetti-Priorita $ids } }
+    if ($voce -like 'bilanciamento.*') { Libera-Protetti ($voce -eq 'bilanciamento.proteggi') }
     Pubblica-Config
+}
+# La scelta fatta nella pagina Programmi: 0 = dopo il gioco come gli altri, 1 = lasciarlo stare, 2 = chiuderlo e riaprirlo.
+# La finestra manda solo il nome e la scelta. I due elenchi si cambiano qui, un ordine alla volta, partendo dalla configurazione
+# sul disco e in una scrittura sola: così due scelte veloci non si cancellano a vicenda.
+function Scegli-Programma($nome, [int]$scelta) {
+    if (-not "$nome" -or $scelta -notin 0, 1, 2) { throw 'scelta non valida' }
+    Carica-Config
+    Scrivi-Voci $FileConfig @{
+        'bilanciamento.proteggi' = @(@($Cfg.bilanciamento.proteggi | Where-Object { $_ -ne $nome }) + @(if ($scelta -eq 1) { $nome }))
+        'chiudiProgrammi'        = @(@($Cfg.chiudiProgrammi | Where-Object { $_ -ne $nome }) + @(if ($scelta -eq 2) { $nome }))
+    }
+    Carica-Config
+    Scrivi "Impostazione cambiata: $nome"
+    Libera-Protetti $true
+    Pubblica-Config
+}
+# Controllo PC legge driver, nvidia-smi e registro eventi: in partita non parte, anche se l'ordine arriva lo stesso (la finestra spegne
+# già il pulsante). E la finestra riceve sempre una risposta, anche se il controllo dà errore: altrimenti resterebbe ferma su «Controllo…»
+function Esegui-Controlli {
+    $r = { param($testo) [pscustomobject]@{ Nome = 'Controllo PC'; Esito = 'info'; Testo = $testo; Apri = ''; Obiettivo = '' } }
+    if ($script:gioco) { return & $r 'In partita il controllo non parte, per non disturbare il gioco. Riprova a partita finita.' }
+    try { Controlli-PC } catch { Scrivi "Controllo PC non riuscito: $($_.Exception.Message)"; & $r "Il controllo non è riuscito: $($_.Exception.Message)" }
 }
 function Esegui-Ordine($o) {
     switch ($o.Azione) {
         'voce'      { Cambia-Voce $o.Voce $o.Valore }
+        'programma' { Scegli-Programma $o.Voce ([int]$o.Valore) }
         'rileggi'   { Carica-Config; $script:Guasto = ''; Pubblica-Config }
         'nota'      { Scrivi-Nota $o.Voce $o.Valore; Scrivi 'Nota della partita salvata'; Pubblica-Partite }
-        'controlli' { $Ponte.Controlli = ConvertTo-Json @(Controlli-PC) -Depth 3 -Compress }
+        'controlli' { $Ponte.Controlli = ConvertTo-Json @(Esegui-Controlli) -Depth 3 -Compress }
         'nvidia'    {
             $esito = 'ok'; $testo = try { Cambia-Nvidia $o.Voce $o.Valore } catch { $esito = 'attenzione'; Scrivi "NVIDIA: $($_.Exception.Message)"; $_.Exception.Message }
-            $Ponte.Controlli = ConvertTo-Json (@(Controlli-PC) + [pscustomobject]@{ Nome = ''; Esito = $esito; Testo = "$testo"; Apri = ''; Obiettivo = 'esito' }) -Depth 3 -Compress
+            $Ponte.Controlli = ConvertTo-Json (@(Esegui-Controlli) + [pscustomobject]@{ Nome = ''; Esito = $esito; Testo = "$testo"; Apri = ''; Obiettivo = 'esito' }) -Depth 3 -Compress
         }
         'pausa'     {
             Metti-Pausa ([bool]$o.Valore) ([int]$o.Voce)
@@ -153,6 +181,7 @@ function Esegui-Ordine($o) {
         }
         'vedetta'   { Ferma-Vedetta; Scrivi "Vedetta ferma ($($o.Voce)): chi disturba si controlla ogni $($Cfg.intervalloSecondi) secondi" }
         'esci'      { $script:Esci = $true }
+        'spegnimento' { $script:Spegnimento = $true; $script:Esci = $true }
     }
     Pubblica
 }
@@ -178,6 +207,13 @@ while (-not $script:Esci) {
     }
 }
 
-if ($script:gioco) { Termina }
-if (Test-Path -LiteralPath $FileStato) { $null = Ripristina }
+if ($script:Spegnimento) {
+    # Windows si spegne: si salva la partita e niente altro. Programmi chiusi, Docker e piano energetico restano in in-gioco.flag
+    # e tornano a posto al prossimo avvio, come dopo una mancanza di corrente
+    if ($script:gioco) { Ferma-Vedetta; try { Finisci-Partita $script:gioco $true } catch { Scrivi "  partita non salvata: $($_.Exception.Message)" }; $script:gioco = $null }
+    if (Test-Path -LiteralPath $FileStato) { Scrivi 'Windows si spegne: rimetto a posto al prossimo avvio' }
+} else {
+    if ($script:gioco) { Termina }
+    if (Test-Path -LiteralPath $FileStato) { $null = Ripristina }
+}
 Scrivi 'Programma chiuso'

@@ -38,9 +38,21 @@
 
 **How many FPS to expect.** The busier your PC is, the more you feel the difference. On an idle PC the FPS are already what your graphics card can give, and PlayHush stays on guard to keep them. [Here are all the measurements](#-how-much-it-really-helps).
 
+**Three things to know before you trust it**
+
+- **What has been measured:** one PC and one game so far. On an idle PC the difference is zero. On a busy PC the core limit brought average FPS back from 53.6 to 77.7. Priority alone did nothing.
+- **What has not been measured yet:** the suggested FPS limit and the choice of cores read from Windows. They are there, but with no numbers to back them yet.
+- **What it does not do:** it never opens or changes the game's process and puts no DLL inside it. It does not ask for administrator rights, except one optional step to measure FPS. It does not raise the game's priority and does not touch Windows timers or memory. It does not change the graphics card's voltages or frequencies. In the Windows registry it writes only the entry needed to uninstall it.
+
 ## 🆕 What's new
 
-**In 6.5:**
+**In 6.6:**
+
+- **Experimental, which cores:** whatever gets in the way of the game goes to the efficiency cores (hybrid Intel) or to the ones without the extra cache (dual-CCD AMD X3D), as read from Windows. If the answer is not clear, the old method stays. Not yet tested on those processors.
+- **PCGamingWiki:** in a session's details, a button looks the game up on that site. Nothing is sent unless you click it.
+- **Silent updates:** if PlayHush is updated while it is open, it closes, updates and starts again by itself. If you are playing, it waits for the next start.
+
+**Since 6.5:**
 
 - **Pace:** the report shows the range the FPS stayed in for 8 seconds out of 10. If a game's pace keeps changing a lot with G-Sync for two sessions in a row, it suggests an FPS limit the game held almost all the time. It's a suggestion: PlayHush never writes it anywhere.
 
@@ -196,7 +208,7 @@ The common choices are in **Settings**. For the others: **Settings** → **Open 
 | `titoli` | readable names, for example `["emulator=Name of the game"]` | empty |
 | `chiudiProgrammi` | programs to close while you play and reopen afterwards | empty |
 | `contenitoriDocker` | containers to stop and then restart | empty |
-| `comfyui.azione` | `libera` (free the memory), `chiudi` (close, also needs `comfyui.percorso`) or `niente` (nothing) | `libera` |
+| `comfyui.azione` | `libera` (free the memory), `chiudi` (free the memory, then ask it to close, never by force: it stays open if it has no window; also needs `comfyui.percorso`) or `niente` (nothing) | `libera` |
 | `alleggerisciRam` | programs whose idle RAM is moved to disk, without closing them | empty |
 | `potenza.attivitaAfterburner` | scheduled task that starts MSI Afterburner: restarted if the profile was lost | empty |
 | `attesaRipristino` | seconds to wait after the game closes | `60` |
@@ -205,7 +217,8 @@ The full list is in the [Italian README](README.md#-configurazione).
 
 ## 🔒 Data and privacy
 
-- **Nothing leaves your PC:** no account, no statistics sent. It talks only to Ollama and ComfyUI, if you use them, at the local addresses in the settings.
+- **Nothing leaves your PC on its own:** no account, no statistics sent. It talks only to Ollama and ComfyUI, if you use them, at the local addresses in the settings.
+- **One link to the internet, and only when you click it:** in a session's details, "Look the game up on PCGamingWiki" opens that site in your browser. Only the game's name reaches the site. If you never click it, nothing is sent.
 - **Where the data is:** in `%LOCALAPPDATA%\PlayHush`: settings, log and `partite.csv`, which also opens in Excel.
 - **If you remove it:** settings and sessions stay unless you choose to delete them.
 

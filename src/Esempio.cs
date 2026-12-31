@@ -28,7 +28,7 @@ namespace PlayHush
             p.Stato = js.Serialize(new
             {
                 fase = "gioco", titolo = Lingua.T("Gioco di esempio"), nome = "example", inizio = DateTime.Now.AddMinutes(-47).ToString("s"), modo = "attiva", modoPartita = "attiva", presentMon = true, fps = 141.2, low1 = 103.8,
-                fatto = new { priorita = Fatto("64 processi in background passano dopo il gioco"), processore = Fatto("Frenati adesso, su 2 core: converter"), video = Fatto("Liberati 4,7 GB di memoria video dai modelli AI"), ram = Fatto("RAM libera da 14,1 a 16,8 GB"), potenza = Fatto("Profilo 1 attivo e verificato, limite 220 W"), programmi = Fatto("Chiusi: cloudsync") }
+                fatto = new { priorita = Fatto("64 processi in background passano dopo il gioco"), processore = Fatto("Frenati adesso, su 2 core: converter"), video = Fatto("Liberati 4,7 GB di memoria video dai modelli AI"), ram = Fatto("RAM libera da 14,1 a 16,8 GB"), potenza = Fatto("Profilo 1 attivo e verificato, limite 220 W"), schermo = Fatto("Le immagini arrivano dirette allo schermo"), programmi = Fatto("Chiusi: cloudsync") }
             });
             p.Partite = js.Serialize(new
             {

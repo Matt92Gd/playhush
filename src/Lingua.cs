@@ -71,7 +71,7 @@ namespace PlayHush
         public static string Xaml(string x)
         {
             if (!inglese) return x;
-            return Regex.Replace(x, "(?<=\\s)(Text|Content|AutomationProperties\\.Name)=\"([^\"{&][^\"]*)\"", m => m.Groups[1].Value + "=\"" + System.Security.SecurityElement.Escape(T(m.Groups[2].Value)) + "\"");
+            return Regex.Replace(x, "(?<=\\s)(Text|Content|ToolTip|AutomationProperties\\.Name)=\"([^\"{&][^\"]*)\"", m => m.Groups[1].Value + "=\"" + System.Security.SecurityElement.Escape(T(m.Groups[2].Value)) + "\"");
         }
     }
 }

@@ -1,7 +1,7 @@
 ﻿# PlayHush: funzioni. Questo file non fa niente da solo: lo caricano il programma (con ciclo.ps1) e prove.ps1.
 # Regola fissa: il processo del gioco non viene MAI aperto né modificato. ID, nome, percorso e tempi si leggono da Windows (WMI).
 
-$Versione = '6.5.0'
+$Versione = '6.7.0'
 
 # ---------- Configurazione ----------
 
@@ -33,7 +33,7 @@ function Config-Base {
         pianoEnergia       = ''           # vuoto = non toccarlo | GUID del piano da usare mentre giochi
         alleggerisciRam    = @()          # programmi di cui spostare su disco la RAM ferma (restano aperti)
         alleggerisciComandi = @()         # come sopra, ma riconosciuti dalla riga di comando
-        bilanciamento      = @{ attivo = $true; cpuTotaleMinima = 50; coreMinimi = 0.5; letture = 2; limitaCore = $true; coreConcessi = 2; proteggi = @() }   # chi esagera resta su pochi core finché giochi
+        bilanciamento      = @{ attivo = $true; cpuTotaleMinima = 50; coreMinimi = 0.5; letture = 2; limitaCore = $true; coreConcessi = 2; topologia = $true; proteggi = @() }   # chi esagera resta su pochi core finché giochi
         potenza            = @{ controlla = $true; minimoWatt = 0; attivitaAfterburner = ''; profiloAfterburner = 0 }   # 0 = 95% del valore di fabbrica
         fotogrammi         = @{ presentMon = ''; durataSecondi = 60; ogniSecondi = 300 }
     }
@@ -74,14 +74,18 @@ function Leggi-Config($file) {
 }
 
 # Cambia una sola voce (per esempio 'bilanciamento.attivo') e controlla il risultato prima di salvarlo
-function Scrivi-Voce($file, $voce, $valore) {
+function Scrivi-Voce($file, $voce, $valore) { Scrivi-Voci $file @{ $voce = $valore } }
+# Più voci in una scrittura sola: o cambiano tutte o nessuna
+function Scrivi-Voci($file, [hashtable]$voci) {
     $j = if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json } else { [pscustomobject]@{} }
-    $o = $j; $parti = $voce.Split('.')
-    foreach ($p in $parti | Select-Object -SkipLast 1) {
-        if (-not $o.PSObject.Properties[$p]) { $o | Add-Member -NotePropertyName $p -NotePropertyValue ([pscustomobject]@{}) }
-        $o = $o.$p
+    foreach ($voce in $voci.Keys) {
+        $o = $j; $parti = $voce.Split('.')
+        foreach ($p in $parti | Select-Object -SkipLast 1) {
+            if (-not $o.PSObject.Properties[$p]) { $o | Add-Member -NotePropertyName $p -NotePropertyValue ([pscustomobject]@{}) }
+            $o = $o.$p
+        }
+        $o | Add-Member -NotePropertyName $parti[-1] -NotePropertyValue $voci[$voce] -Force
     }
-    $o | Add-Member -NotePropertyName $parti[-1] -NotePropertyValue $valore -Force
     # PowerShell 5.1 scrive & ' < > come \u0026...: si rimettono leggibili, senza toccare le barre doppie dei percorsi
     $testo = [regex]::Replace(($j | ConvertTo-Json -Depth 6), '(?<!\\)((?:\\\\)*)\\u00(26|27|3c|3e)', { param($m) $m.Groups[1].Value + [char][Convert]::ToInt32($m.Groups[2].Value, 16) })
     [IO.File]::WriteAllText("$file.nuovo", $testo, (New-Object Text.UTF8Encoding $false))
@@ -106,12 +110,9 @@ function Comando($file, $argomenti, $secondi = 30) {
 }
 
 function Traduci($t) { if ('PlayHush.Lingua' -as [type]) { [PlayHush.Lingua]::T("$t") } else { "$t" } }
-# Se il registro è occupato da un altro programma (un antivirus, un editor) si riprova per un attimo, invece di perdere la riga
-function Scrivi($msg) {
-    $riga = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $(Traduci $msg)"
-    for ($i = 0; $i -lt 10; $i++) { try { Add-Content -LiteralPath $FileLog -Value $riga -Encoding UTF8 -ErrorAction Stop; return } catch { Start-Sleep -Milliseconds 30 } }
-    Add-Content -LiteralPath $FileLog -Value $riga -Encoding UTF8
-}
+# Nel registro scrive un solo punto, lo stesso per il motore e per la finestra (src/Registro.cs): una riga alla volta, senza tenere il file aperto.
+# Se il registro è occupato da un altro programma (un antivirus, un editor) riprova per un attimo, invece di perdere la riga
+function Scrivi($msg) { [void][PlayHush.Registro]::Scrivi($FileLog, (Traduci $msg)) }
 
 function Notifica($testo, $tipo = 'Info') { if ($Ponte) { $Ponte.Notifica($testo, $tipo) } }
 # Riassunto di cosa è stato fatto, mostrato nella finestra
@@ -375,6 +376,9 @@ function Svuota-Ollama($g) {
     }
 }
 
+# In due funzioni a parte, così le prove possono sostituirle: lì «ComfyUI» è il programma delle prove stesso
+function Ha-Finestra($id) { [PlayHush.Chiusura]::Finestre($id) -ge 2 }
+function Chiedi-Di-Uscire($p, $secondi = 10) { [PlayHush.Chiusura]::ConLaX($p.Id); $p.WaitForExit($secondi * 1000) }
 function Svuota-ComfyUI {
     if ($Cfg.comfyui.azione -eq 'niente') { return }
     $porta = [int]$Cfg.comfyui.porta
@@ -386,8 +390,18 @@ function Svuota-ComfyUI {
         if ($Cfg.comfyui.azione -eq 'chiudi') {
             # Si chiude solo se è davvero ComfyUI: il percorso deve corrispondere a quello scritto nella configurazione
             $p = Get-Process -Id $ascolta.OwningProcess -ErrorAction Stop
-            if ($Cfg.comfyui.percorso -and $p.Path -like $Cfg.comfyui.percorso) { Stop-Process -Id $p.Id -Force -ErrorAction Stop; Scrivi '  ComfyUI: chiuso'; if (-not $Fatto.video) { Segna 'video' 'ComfyUI chiuso' } }
-            elseif (-not $script:ComfyLiberato) { Scrivi '  ComfyUI: NON chiuso, il percorso non corrisponde a comfyui.percorso'; $script:ComfyLiberato = $true }
+            if (-not ($Cfg.comfyui.percorso -and $p.Path -like $Cfg.comfyui.percorso)) { if (-not $script:ComfyLiberato) { Scrivi '  ComfyUI: NON chiuso, il percorso non corrisponde a comfyui.percorso'; $script:ComfyLiberato = $true } }
+            elseif (-not $script:ComfyLiberato) {
+                # Prima la memoria video, che così si libera comunque; poi gli si chiede di uscire, mai a forza. Una volta sola per partita
+                Invoke-RestMethod "http://127.0.0.1:$porta/free" -Method Post -Body '{"unload_models":true,"free_memory":true}' -ContentType 'application/json' -TimeoutSec 10 | Out-Null
+                $script:ComfyLiberato = $true; $uscito = $false
+                if (-not (Ha-Finestra $p.Id)) { Scrivi '  ComfyUI: memoria video liberata. Non ha una finestra da chiudere con le buone: resta aperto' }
+                else {
+                    $uscito = [bool](Chiedi-Di-Uscire $p); $script:UltimaChiusura = Get-Date
+                    Scrivi $(if ($uscito) { '  ComfyUI: memoria video liberata, poi chiuso' } else { '  ComfyUI: memoria video liberata. Non si è chiuso (forse ha un lavoro da salvare): resta aperto' })
+                }
+                if (-not $Fatto.video) { Segna 'video' $(if ($uscito) { 'ComfyUI chiuso' } else { 'Memoria video liberata da ComfyUI' }) }
+            }
         } elseif (-not $script:ComfyLiberato) {
             Invoke-RestMethod "http://127.0.0.1:$porta/free" -Method Post -Body '{"unload_models":true,"free_memory":true}' -ContentType 'application/json' -TimeoutSec 10 | Out-Null
             $script:ComfyLiberato = $true
@@ -398,15 +412,59 @@ function Svuota-ComfyUI {
 
 # ---------- Stato su disco: serve a rimettere tutto a posto anche dopo un riavvio ----------
 
+function Stato-Da($testo) {
+    $j = ConvertFrom-Json -InputObject "$testo" -ErrorAction Stop; if ($j -isnot [pscustomobject]) { throw 'vuoto' }
+    @{ contenitori = @($j.contenitori | Where-Object { $_ }); priorita = @($j.priorita | Where-Object { $_ }); core = @($j.core | Where-Object { $_ }); programmi = @($j.programmi | Where-Object { $_ }); piano = "$($j.piano)" }
+}
+# Un file rovinato non diventa mai uno stato vuoto da riscrivergli sopra. Si usa nell'ordine: il ricordo che il motore ha in memoria
+# (è l'unico a scrivere, quindi è quello giusto) e la copia di riserva lasciata dall'ultimo salvataggio. Se mancano tutti e due,
+# il file rovinato viene messo da parte e chi usa il programma viene avvisato: solo allora si ricomincia da capo.
 function Leggi-Stato {
-    $s = @{ contenitori = @(); priorita = @(); core = @(); programmi = @(); piano = '' }
-    if (Test-Path -LiteralPath $FileStato) {
-        try { $j = Get-Content -LiteralPath $FileStato -Raw -Encoding UTF8 | ConvertFrom-Json; $s.contenitori = @($j.contenitori | Where-Object { $_ }); $s.priorita = @($j.priorita | Where-Object { $_ }); $s.core = @($j.core | Where-Object { $_ }); $s.programmi = @($j.programmi | Where-Object { $_ }); $s.piano = "$($j.piano)" }
-        catch { Scrivi '  in-gioco.flag illeggibile: ripristino solo le priorità conosciute' }
+    if (-not (Test-Path -LiteralPath $FileStato)) { $script:StatoBuono = $null; return @{ contenitori = @(); priorita = @(); core = @(); programmi = @(); piano = '' } }
+    for ($i = 0; ; $i++) {
+        try { $testo = [IO.File]::ReadAllText($FileStato); break }
+        catch {   # occupato da un altro programma: non è rovinato, e non si tocca
+            if ($i -lt 5) { Start-Sleep -Milliseconds 30; continue }
+            if ($script:StatoBuono) { return Stato-Da $script:StatoBuono }
+            throw "in-gioco.flag non si può leggere: $($_.Exception.Message)"
+        }
     }
+    try { $s = Stato-Da $testo; $script:StatoBuono = $testo; return $s } catch { }
+    Copy-Item -LiteralPath $FileStato "$FileStato.illeggibile" -Force -ErrorAction Stop
+    $s = $null
+    if ($script:StatoBuono) { try { $s = Stato-Da $script:StatoBuono; Scrivi '  in-gioco.flag illeggibile: uso il ricordo che avevo in memoria' } catch { } }
+    if (-not $s -and (Test-Path -LiteralPath "$FileStato.prima")) { try { $s = Stato-Da ([IO.File]::ReadAllText("$FileStato.prima")); Scrivi '  in-gioco.flag illeggibile: uso la copia di riserva, che può mancare dell''ultimo cambiamento' } catch { } }
+    if (-not $s) {
+        Avvisa 'Non riesco a leggere il ricordo di cosa avevo cambiato. L''ho messo da parte in in-gioco.flag.illeggibile: controlla tu programmi chiusi, Docker e piano energetico.'
+        $s = @{ contenitori = @(); priorita = @(); core = @(); programmi = @(); piano = '' }
+    }
+    Salva-Stato $s   # il file torna leggibile; quello rovinato resta nella copia messa da parte
     return $s
 }
-function Salva-Stato($s) { @{ contenitori = @($s.contenitori); priorita = @($s.priorita); core = @($s.core | Where-Object { $_ }); programmi = @($s.programmi); piano = "$($s.piano)" } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $FileStato -Encoding UTF8 }
+# Il ricordo si scrive in un file a parte, lo si fa arrivare sul disco e solo allora prende il posto di quello vero: uno spegnimento
+# a metà lascia intero il file di prima. La versione precedente resta accanto come riserva (.prima).
+# Se non si riesce a scrivere dà errore: chi chiama si ferma PRIMA di intervenire, perché senza ricordo non si interviene.
+function Salva-Stato($s) {
+    $testo = @{ contenitori = @($s.contenitori); priorita = @($s.priorita); core = @($s.core | Where-Object { $_ }); programmi = @($s.programmi); piano = "$($s.piano)" } | ConvertTo-Json -Depth 4
+    $nuovo = "$FileStato.nuovo"; $b = (New-Object Text.UTF8Encoding $false).GetBytes($testo)
+    for ($i = 0; ; $i++) {
+        try {
+            $f = [IO.File]::Open($nuovo, 'Create', 'Write', 'None')
+            try { $f.Write($b, 0, $b.Length); $f.Flush($true) } finally { $f.Dispose() }
+            if ([IO.File]::Exists($FileStato)) { [IO.File]::Replace($nuovo, $FileStato, "$FileStato.prima") }
+            else { [IO.File]::Move($nuovo, $FileStato); try { [IO.File]::Delete("$FileStato.prima") } catch { } }   # una riserva rimasta da un'altra partita non vale più
+            break
+        } catch {
+            if ($i -lt 5) { Start-Sleep -Milliseconds 30; continue }
+            $perche = $_.Exception.Message
+            # Una sostituzione fallita a metà può lasciare il file vero sotto il nome della riserva: torna al suo posto
+            try { if (-not [IO.File]::Exists($FileStato) -and [IO.File]::Exists("$FileStato.prima")) { [IO.File]::Move("$FileStato.prima", $FileStato) } } catch { }
+            try { [IO.File]::Delete($nuovo) } catch { }
+            throw "in-gioco.flag non si può scrivere: $perche"
+        }
+    }
+    $script:StatoBuono = $testo
+}
 
 # Il ricordo si scrive PRIMA di fermare: se il PC si spegne in quel momento, al riavvio si sa cosa riaccendere
 function Ferma-Contenitori {
@@ -476,14 +534,49 @@ function Rimetti-Priorita($soloIds = $null) {
 # ---------- Limite di core ----------
 
 # Gli ultimi core del processore, in forma di maschera (un bit per thread). 0 = nessun limite: processore piccolo o con più di 63 thread.
-# Sui processori con core di due tipi gli ultimi sono quelli a basso consumo, e sugli X3D doppi quelli senza la cache in più.
+# Sui processori con core di due tipi gli ultimi sono di solito quelli a basso consumo, e sugli X3D doppi quelli senza la cache in più:
+# è il metodo di sempre, e resta quando Windows non dice di meglio.
 function Maschera-Core($core, $thread, $concessi) {
     if ($core -lt 6 -or $thread -gt 63 -or $thread -lt $core -or $concessi -gt $core - 4) { return [long]0 }   # al gioco restano almeno 4 core
     $n = [int]$concessi * [int][math]::Floor($thread / $core)
-    return [long](([math]::Pow(2, $n) - 1) * [math]::Pow(2, $thread - $n))
+    return ([long]::MaxValue -shr (63 - $n)) -shl ($thread - $n)
+}
+# Tutti i thread del processore, come maschera. Si conta con i numeri interi: le potenze in virgola mobile oltre i 53 thread perdono dei bit,
+# la maschera «tutti» non tornava più uguale a quella vera e nessuno veniva limitato
+function Maschera-Piena($thread) { if ($thread -ge 64) { return [long]-1 }; return [long]::MaxValue -shr (63 - [int]$thread) }
+# Com'è fatto il processore secondo Windows, letto una volta sola. Vuoto se la lettura non c'è o non è chiara
+function Leggi-Nuclei {
+    if ($null -eq $script:Nuclei) { $script:Nuclei = @(try { [PlayHush.Processore]::Nuclei() } catch { } ) | Where-Object { $_ } }
+    if ($null -eq $script:Nuclei) { $script:Nuclei = @() }
+    $script:Nuclei
+}
+# I core più lenti: quelli a basso consumo, o sugli X3D doppi quelli con la cache L3 più piccola. Niente se i core sono tutti uguali
+# o di tre tipi: lì non si presume
+function Core-Lenti($nuclei) {
+    $n = @($nuclei | Sort-Object Maschera); if (-not $n.Count) { return }
+    $classi = @($n | ForEach-Object { $_.Classe } | Sort-Object -Unique); $cache = @($n | ForEach-Object { $_.L3 } | Sort-Object -Unique)
+    if ($classi.Count -eq 2) { return [pscustomobject]@{ Frase = 'Limite di core: chi disturba va sui core a basso consumo, letti da Windows'; Nuclei = @($n | Where-Object { $_.Classe -eq $classi[0] }) } }
+    if ($classi.Count -eq 1 -and $cache.Count -eq 2 -and $cache[0] -gt 0) { return [pscustomobject]@{ Frase = 'Limite di core: chi disturba va sui core senza la cache in più, letti da Windows'; Nuclei = @($n | Where-Object { $_.L3 -eq $cache[0] }) } }
+}
+# Gli ultimi tra i core lenti, come maschera. $null = Windows non dice quali sono: decide il metodo di sempre. 0 = nessun limite,
+# con le stesse regole di Maschera-Core
+function Maschera-Topologia($nuclei, $thread, $concessi) {
+    $lenti = Core-Lenti $nuclei; $quanti = @($nuclei).Count
+    if (-not $lenti) { return $null }
+    if ($quanti -lt 6 -or $thread -gt 63 -or $concessi -lt 1 -or $concessi -gt $quanti - 4) { return [long]0 }
+    if ($lenti.Nuclei.Count -lt $concessi) { return $null }
+    $m = [long]0; foreach ($x in ($lenti.Nuclei | Select-Object -Last $concessi)) { $m = $m -bor [long]$x.Maschera }
+    return $m
 }
 function Maschera-Limite {
     if (-not $Cfg.bilanciamento.limitaCore) { return [long]0 }
+    if ($Cfg.bilanciamento.topologia) {
+        $m = Maschera-Topologia (Leggi-Nuclei) ([Environment]::ProcessorCount) ([int]$Cfg.bilanciamento.coreConcessi)
+        if ($null -ne $m) {
+            if ($m -and -not $script:TopologiaDetta) { $script:TopologiaDetta = $true; Scrivi "  $((Core-Lenti (Leggi-Nuclei)).Frase)" }
+            return $m
+        }
+    }
     if (-not $script:Core) { $script:Core = [int](Get-CimInstance Win32_Processor -Property NumberOfCores | Measure-Object NumberOfCores -Sum).Sum }
     return Maschera-Core $script:Core ([Environment]::ProcessorCount) ([int]$Cfg.bilanciamento.coreConcessi)
 }
@@ -491,7 +584,7 @@ function Maschera-Limite {
 # Sposta i programmi indicati sugli ultimi core. Come per le priorità, il ricordo si scrive prima. Restituisce gli ID spostati.
 function Limita-Core($elenco, $capo) {
     $limite = Maschera-Limite; if (-not $limite) { return }
-    $tutti = [long]([math]::Pow(2, [Environment]::ProcessorCount) - 1); $fare = @(); $nuovi = @()
+    $tutti = Maschera-Piena ([Environment]::ProcessorCount); $fare = @(); $nuovi = @()
     foreach ($e in $elenco) {
         try {
             $p = Get-Process -Id $e.Id -ErrorAction Stop
@@ -806,18 +899,32 @@ function Controlla-Impegno($g, $m) {
 }
 
 # Sposta fuori dalla RAM le pagine che i programmi scelti tengono ferme. Restano aperti e le riprendono quando servono.
-function Alleggerisci-Ram {
-    $elenco = @()
-    if ($Cfg.alleggerisciRam.Count) { $elenco += @(Get-Process -Name $Cfg.alleggerisciRam -ErrorAction SilentlyContinue) }
-    if ($Cfg.alleggerisciComandi.Count) {
-        foreach ($p in Get-CimInstance Win32_Process -Property ProcessId, CommandLine) {
-            foreach ($c in $Cfg.alleggerisciComandi) { if ($p.CommandLine -like $c -and $p.ProcessId -ne $PID) { $elenco += @(Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue); break } }
-        }
+# Chi alleggerire tra i programmi scelti, deciso sulla fotografia dei processi e PRIMA di aprirne uno. Il gioco non si apre mai, nemmeno se
+# il suo nome è nell'elenco (un gioco che gira dentro javaw o python): restano fuori lui, chi l'ha avviato, i suoi figli, la sua cartella,
+# ogni programma in una cartella di giochi, PlayHush e i protetti. $comandi: ID del processo -> riga di comando, solo se serve.
+function Da-Alleggerire($foto, $g, $comandi = @{}) {
+    $gioco = if ($g) { $foto[[int]$g.Id] }; $cartella = if ($gioco -and $gioco.Percorso) { (Split-Path $gioco.Percorso) + '\*' }
+    $famiglia = @(); if ($g) { $famiglia = @([int]$g.Id); do { $n = $famiglia.Count; $famiglia += @($foto.Values | Where-Object { $famiglia -contains $_.Padre -and $famiglia -notcontains $_.Id } | ForEach-Object Id) } while ($famiglia.Count -gt $n) }
+    foreach ($p in $foto.Values) {
+        $scelto = $false
+        foreach ($n in $Cfg.alleggerisciRam) { if ($p.Nome -like $n) { $scelto = $true; break } }
+        if (-not $scelto) { foreach ($c in $Cfg.alleggerisciComandi) { if ("$($comandi[$p.Id])" -like $c) { $scelto = $true; break } } }
+        if (-not $scelto -or -not $p.Id -or $p.Id -eq $PID) { continue }
+        $salta = $famiglia -contains $p.Id -or ($gioco -and $p.Id -eq $gioco.Padre) -or ($cartella -and $p.Percorso -like $cartella) -or (Percorso-Gioco $p.Percorso) -or (Protetto $p.Nome)
+        [pscustomobject]@{ Id = $p.Id; Nome = $p.Nome; Salta = [bool]$salta }
     }
+}
+function Alleggerisci-Ram($g) {
+    if (-not $Cfg.alleggerisciRam.Count -and -not $Cfg.alleggerisciComandi.Count) { return }
+    $comandi = @{}; if ($Cfg.alleggerisciComandi.Count) { foreach ($p in Get-CimInstance Win32_Process -Property ProcessId, CommandLine) { $comandi[[int]$p.ProcessId] = $p.CommandLine } }
+    $scelti = @(Da-Alleggerire (Foto-Processi) $g $comandi); $elenco = @($scelti | Where-Object { -not $_.Salta })
+    $saltati = @($scelti | Where-Object Salta | ForEach-Object Nome | Select-Object -Unique)
+    if ($saltati) { Scrivi "  RAM: non tocco $($saltati -join ', '), perché è il gioco, sta con lui o è protetto" }
     if (-not $elenco) { return }
     if (-not ('PlayHush.Memoria' -as [type])) { Add-Type -Namespace PlayHush -Name Memoria -MemberDefinition '[DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(IntPtr h);' }
     $prima = Ram-Libera; $ok = 0
-    foreach ($p in $elenco) { try { if ([PlayHush.Memoria]::EmptyWorkingSet($p.Handle)) { $ok++ } } catch { } }
+    # Tra la fotografia e l'apertura un ID può essere passato a un altro programma: si apre solo se il nome è ancora quello
+    foreach ($e in $elenco) { try { $p = Get-Process -Id $e.Id -ErrorAction Stop; if ($p.ProcessName -eq $e.Nome -and [PlayHush.Memoria]::EmptyWorkingSet($p.Handle)) { $ok++ } } catch { } }
     Start-Sleep -Seconds 2
     Scrivi "  RAM libera: da $prima a $(Ram-Libera) GB (alleggeriti $ok programmi, nessuno chiuso)"
     Segna 'ram' "RAM libera da $prima a $(Ram-Libera) GB"
@@ -961,12 +1068,13 @@ function Aggiungi-Campione($g, $campione, $conta) {
     $g.Campioni.Add([pscustomobject]@{ Ms = $campione.Ms; Video = $campione.Video; Processore = $campione.Processore; Veri = $campione.Veri; Fps = $conta.Fps; Freno = Trova-Freno $campione $conta $g.Limiti })
 }
 
-function Chiudi-Misura($g) {
+# $svelto: Windows si sta spegnendo e concede pochi secondi, quindi si aspetta meno; l'ultimo campione, a metà, può andare perso
+function Chiudi-Misura($g, $svelto = $false) {
     if (-not $g.Pm) { return }
     if (-not $g.Pm.HasExited) {
         # Chiede a PresentMon di fermarsi per bene, così il file è completo
-        Start-Process $script:PresentMon '--terminate_existing_session --session_name PlayHush' -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue
-        if (-not $g.Pm.WaitForExit(5000)) { try { $g.Pm.Kill() } catch { } }
+        Start-Process $script:PresentMon '--terminate_existing_session --session_name PlayHush' -WindowStyle Hidden -Wait:(-not $svelto) -ErrorAction SilentlyContinue
+        if (-not $g.Pm.WaitForExit($(if ($svelto) { 1500 } else { 5000 }))) { try { $g.Pm.Kill() } catch { } }
     }
     Misura-Fotogrammi $g
 }
@@ -993,13 +1101,14 @@ function Entra-In-Gioco($g, $descr) {
     Scrivi "GIOCO rilevato: $descr - modo $($g.Modo)"
     $script:Fatto = @{}; $script:OllamaMuto = $false; $script:ComfyLiberato = $false; $script:PmMuto = $false
     if ($g.Modo -ne 'attiva') { if (Test-Path -LiteralPath $FileStato) { $null = Ripristina }; try { Controlla-Disco $g } catch { Scrivi "  disco non controllato: $($_.Exception.Message)" }; return }   # la misura «senza» deve partire dal PC com'è di solito
-    if (-not (Test-Path -LiteralPath $FileStato)) { Salva-Stato @{ contenitori = @(); priorita = @() } }; $script:InAttesa = @()
+    $script:InAttesa = @()
+    if (-not (Test-Path -LiteralPath $FileStato)) { try { Salva-Stato @{ contenitori = @(); priorita = @() } } catch { Scrivi "  Il ricordo su disco non si può scrivere: per ora non intervengo ($($_.Exception.Message))"; return } }
     # Il gioco non si tocca mai. Unica eccezione: se prima di riconoscerlo era stato frenato come un programma qualsiasi, gli si ridà ciò che gli era stato tolto
     $s = Leggi-Stato
     if (@($s.priorita | Where-Object { $_.id -eq $g.Id }).Count) { Rimetti-Priorita @($g.Id) }
     if (@($s.core | Where-Object { $_.id -eq $g.Id }).Count) { Rimetti-Core { $_.id -eq $g.Id } }
     # Un errore in un passo non deve saltare gli altri
-    foreach ($passo in { Bilancia $g }, { Svuota-Ollama $g }, { Svuota-ComfyUI }, { Ferma-Contenitori }, { Rallenta-Fissi }, { Frena-Sfondo $g }, { Cambia-Piano }, { Controlla-Potenza }, { Chiudi-Programmi $g }, { Alleggerisci-Ram }, { Controlla-Disco $g }) {
+    foreach ($passo in { Bilancia $g }, { Svuota-Ollama $g }, { Svuota-ComfyUI }, { Ferma-Contenitori }, { Rallenta-Fissi }, { Frena-Sfondo $g }, { Cambia-Piano }, { Controlla-Potenza }, { Chiudi-Programmi $g }, { Alleggerisci-Ram $g }, { Controlla-Disco $g }) {
         try { & $passo; Pubblica } catch { Scrivi "  errore in «$("$passo".Trim())»: $($_.Exception.Message)" }
     }
 }
@@ -1031,7 +1140,7 @@ function Ripristina {
         Scrivi "  Docker: riacceso $c"
         $s.contenitori = @($s.contenitori | Where-Object { $_ -ne $c }); Salva-Stato $s
     }
-    Remove-Item -LiteralPath $FileStato -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $FileStato, "$FileStato.prima", "$FileStato.nuovo" -ErrorAction SilentlyContinue; $script:StatoBuono = $null
     Scrivi 'Ripristino completato'
     return $true
 }
@@ -1126,10 +1235,11 @@ function Sospetto-Overlay($riga, $prima, $nomi) {
     @(Overlay-Aperti $nomi) -join ', '
 }
 
-function Finisci-Partita($g) {
-    try { Chiudi-Misura $g } catch { Scrivi "  misura non chiusa: $($_.Exception.Message)" }
+# $svelto: allo spegnimento di Windows si salva la riga con quello che c'è, senza le letture lente (controller, overlay) e senza notifica
+function Finisci-Partita($g, $svelto = $false) {
+    try { Chiudi-Misura $g $svelto } catch { Scrivi "  misura non chiusa: $($_.Exception.Message)" }
     $c = Conti-Fotogrammi $g.Ms.ToArray(); $d = Diagnosi $g; $passo = Andatura $g.Ms.ToArray()
-    $pad = try { Scollegamenti-Controller $g.Inizio } catch { Scrivi "  controller non controllato: $($_.Exception.Message)"; '' }
+    $pad = if ($svelto) { '' } else { try { Scollegamenti-Controller $g.Inizio } catch { Scrivi "  controller non controllato: $($_.Exception.Message)"; '' } }
     $riga = [pscustomobject][ordered]@{
         Inizio = $g.Inizio.ToString('yyyy-MM-dd HH:mm'); Gioco = $g.Nome; Modo = $g.Modo; Minuti = [math]::Round(((Get-Date) - $g.Inizio).TotalMinutes, 1)
         FpsMedi = $c.Fps; Fps1Low = $c.Low1; FotogrammaPeggioreMs = $c.PeggioreMs; ScattiAlMinuto = $c.ScattiAlMinuto; FotogrammiMisurati = $g.Ms.Count
@@ -1137,7 +1247,7 @@ function Finisci-Partita($g) {
         MemoriaVideoMassimaGB = Massimo $g.Video; MemoriaVideoGiocoGB = $g.PiccoGB; RamLiberaMinimaGB = Minimo $g.Ram; Titolo = $g.Titolo; Presentazione = $g.Presentazione
         FpsVeri = $d.Veri; OccupazioneVideo = $d.Video; OccupazioneProcessore = $d.Processore; Freno = $d.Freno; RamPiena = $g.RamPiena; Controller = $pad; Nota = ''; MemoriaImpegnataMassima = Massimo $g.Impegno; Overlay = ''; FpsBassi = $passo.Bassi; FpsAlti = $passo.Alti
     }
-    try { $riga.Overlay = Sospetto-Overlay $riga @(if (Test-Path -LiteralPath $FilePartite) { Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8 }) (Get-Process).ProcessName } catch { Scrivi "  overlay non controllati: $($_.Exception.Message)" }
+    if (-not $svelto) { try { $riga.Overlay = Sospetto-Overlay $riga @(if (Test-Path -LiteralPath $FilePartite) { Import-Csv -LiteralPath $FilePartite -Delimiter ';' -Encoding UTF8 }) (Get-Process).ProcessName } catch { Scrivi "  overlay non controllati: $($_.Exception.Message)" } }
     Scrivi "  Rapporto di $($g.Titolo): $($riga.Minuti) minuti, $(if ($g.Modo -eq 'attiva') { 'con' } else { 'senza' }) interventi"
     foreach ($t in Righe-Partita $riga) { Scrivi "    $t" }
     $f = Spiega-Freno $riga; if ($f.Nome) { Scrivi "    Cosa frenava: $($f.Nome.ToLower()). $($f.Testo)" }
@@ -1152,7 +1262,7 @@ function Finisci-Partita($g) {
     }
     $riga | Export-Csv -LiteralPath $FilePartite -Append -NoTypeInformation -Delimiter ';' -Encoding UTF8
     try { Impara-Memoria $g } catch { Scrivi "  memoria del gioco non salvata: $($_.Exception.Message)" }
-    if ($Cfg.notificaFine -and $c) { Notifica "$($g.Titolo): $($riga.Minuti) minuti, $(if ("$($riga.FpsVeri)" -and $riga.FpsVeri -lt $c.Fps * 0.8) { "$($riga.FpsVeri) FPS veri, $($c.Fps) con quelli generati" } else { "$($c.Fps) FPS medi" })$(if ($f.Nome) { ". Cosa frenava: $($f.Nome.ToLower())" })$(if ($pad) { ". Controller scollegato alle $pad" })$(if (@((Leggi-Stato).programmi).Count) { ". Tra $($Cfg.attesaRipristino) secondi riapro i programmi chiusi" })" }
+    if ($Cfg.notificaFine -and $c -and -not $svelto) { Notifica "$($g.Titolo): $($riga.Minuti) minuti, $(if ("$($riga.FpsVeri)" -and $riga.FpsVeri -lt $c.Fps * 0.8) { "$($riga.FpsVeri) FPS veri, $($c.Fps) con quelli generati" } else { "$($c.Fps) FPS medi" })$(if ($f.Nome) { ". Cosa frenava: $($f.Nome.ToLower())" })$(if ($pad) { ". Controller scollegato alle $pad" })$(if (@((Leggi-Stato).programmi).Count) { ". Tra $($Cfg.attesaRipristino) secondi riapro i programmi chiusi" })" }
 }
 
 # ---------- Confronto tra partite ----------
