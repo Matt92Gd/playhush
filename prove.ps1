@@ -970,7 +970,7 @@ try {
         } finally { Remove-Item $voce -ErrorAction SilentlyContinue }
     }
     Prova 'installato di nuovo mentre è aperto: si chiude, si aggiorna e riparte; in partita non si disturba' {
-        $b = "$tmp\inst2"; $dati = "$b\dati"; $qui2 = "$b\Locale\Programs\PlayHush\PlayHush.exe"; [void](New-Item -ItemType Directory -Force $dati); Set-Content "$dati\config.json" '{"modo":"osserva"}'
+        $b = "$tmp\inst2"; $dati = "$b\dati"; $qui2 = "$b\Locale\Programs\PlayHush\PlayHush.exe"; [void](New-Item -ItemType Directory -Force $dati); Set-Content "$dati\config.json" '{"lingua":"it","modo":"osserva"}'   # la prova legge il registro in italiano, anche su un Windows in inglese
         $arg = "--base `"$b`" --dati `"$dati`" --prova nessun-gioco-$PID"; $voce = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PlayHushProva'
         $fai = { param($cosa) $p = Start-Process $exe "$arg $cosa" -PassThru; [void]$p.Handle; if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "bloccato: $cosa" }; Uguale $p.ExitCode 0 $cosa }
         $aperti = { @(Get-CimInstance Win32_Process -Filter "Name='PlayHush.exe'" | Where-Object { $_.ExecutablePath -eq $qui2 } | ForEach-Object { [int]$_.ProcessId }) }
