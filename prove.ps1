@@ -977,7 +977,9 @@ try {
         $avvii = { @(Get-Content "$dati\game-watch.log" -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ -match ' Avvio v' }).Count }
         try {
             & $fai '--installa'; Start-Sleep -Milliseconds 500; Uguale (& $aperti).Count 0 'era chiuso, resta chiuso:'
-            $p1 = Start-Process $qui2 "$arg --nascosto" -PassThru; Aspetta { (& $avvii) -eq 1 } 40 'la copia installata non parte'
+            $p1 = Start-Process $qui2 "$arg --nascosto" -PassThru; [void]$p1.Handle
+            # Se non parte, la prova dice anche com'è finita: sui server di GitHub non si può andare a guardare
+            try { Aspetta { (& $avvii) -eq 1 } 90 'la copia installata non parte' } catch { throw "$($_.Exception.Message); processo $(if ($p1.HasExited) { "uscito con $($p1.ExitCode)" } else { 'ancora aperto' }); registro: $((Get-Content "$dati\game-watch.log" -Encoding UTF8 -ErrorAction SilentlyContinue) -join ' / '); file: $((Get-ChildItem $dati -Recurse).Name -join ', ')" }
             # Aperto e fermo: la copia vecchia esce da sola e ne parte una nuova
             Set-Content "$qui2.segno" 'x'; & $fai '--installa'; Aspetta { $p1.HasExited } 5 'la copia vecchia doveva essere già uscita'
             Aspetta { (& $avvii) -eq 2 -and (& $aperti).Count -eq 1 } 40 'non è ripartito'; $p2 = (& $aperti)[0]; Vero ($p2 -ne $p1.Id) 'è rimasta la copia vecchia'
